@@ -2,7 +2,7 @@ import { qs, qsa } from "./core";
 import Url from "./url";
 import Path from "./path";
 
-export function replaceBase(doc, section){
+export function replaceBase(doc: Document, section: { url: string }): void {
 	var base;
 	var head;
 	var url = section.url;
@@ -12,7 +12,7 @@ export function replaceBase(doc, section){
 		return;
 	}
 
-	head = qs(doc, "head");
+	head = qs(doc, "head")!;
 	base = qs(head, "base");
 
 	if(!base) {
@@ -28,7 +28,7 @@ export function replaceBase(doc, section){
 	base.setAttribute("href", url);
 }
 
-export function replaceCanonical(doc, section){
+export function replaceCanonical(doc: Document, section: { canonical: string }): void {
 	var head;
 	var link;
 	var url = section.canonical;
@@ -37,7 +37,7 @@ export function replaceCanonical(doc, section){
 		return;
 	}
 
-	head = qs(doc, "head");
+	head = qs(doc, "head")!;
 	link = qs(head, "link[rel='canonical']");
 
 	if (link) {
@@ -50,7 +50,7 @@ export function replaceCanonical(doc, section){
 	}
 }
 
-export function replaceMeta(doc, section){
+export function replaceMeta(doc: Document, section: { idref: string }): void {
 	var head;
 	var meta;
 	var id = section.idref;
@@ -58,7 +58,7 @@ export function replaceMeta(doc, section){
 		return;
 	}
 
-	head = qs(doc, "head");
+	head = qs(doc, "head")!;
 	meta = qs(head, "link[property='dc.identifier']");
 
 	if (meta) {
@@ -72,9 +72,9 @@ export function replaceMeta(doc, section){
 }
 
 // TODO: move me to Contents
-export function replaceLinks(contents, fn) {
+export function replaceLinks(this: unknown, contents: Element, fn: (href: string) => void): void {
 
-	var links = contents.querySelectorAll("a[href]");
+	var links = contents.querySelectorAll<HTMLAnchorElement>("a[href]");
 
 	if (!links.length) {
 		return;
@@ -82,8 +82,8 @@ export function replaceLinks(contents, fn) {
 
 	var base = qs(contents.ownerDocument, "base");
 	var location = base ? base.getAttribute("href") : undefined;
-	var replaceLink = function(link){
-		var href = link.getAttribute("href");
+	var replaceLink = function(link: HTMLAnchorElement){
+		var href = link.getAttribute("href")!;
 
 		if(href.indexOf("mailto:") === 0){
 			return;
@@ -96,9 +96,9 @@ export function replaceLinks(contents, fn) {
 			link.setAttribute("target", "_blank");
 
 		}else{
-			var linkUrl;
+			var linkUrl: Url | undefined;
 			try {
-				linkUrl = new Url(href, location);	
+				linkUrl = new Url(href, location as string | undefined);	
 			} catch(error) {
 				// NOOP
 			}
@@ -125,13 +125,13 @@ export function replaceLinks(contents, fn) {
 
 }
 
-export function substitute(content, urls, replacements) {
+export function substitute(content: string, urls: string[], replacements: ArrayLike<string | null | undefined>): string {
 	urls.forEach(function(url, i){
 		if (url && replacements[i]) {
 			// Account for special characters in the file name.
 			// See https://stackoverflow.com/a/6318729.
 			url = url.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\$&");
-			content = content.replace(new RegExp(url, "g"), replacements[i]);
+			content = content.replace(new RegExp(url, "g"), replacements[i]!);
 		}
 	});
 	return content;

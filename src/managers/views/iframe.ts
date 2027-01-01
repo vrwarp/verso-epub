@@ -1,12 +1,63 @@
+/// <reference path="../../types/marks-pane.d.ts" preserve="true" />
 import EventEmitter from "event-emitter";
 import {extend, borders, uuid, isNumber, bounds, defer, createBlobUrl, revokeBlobUrl} from "../../utils/core";
 import EpubCFI from "../../epubcfi";
 import Contents from "../../contents";
 import { EVENTS } from "../../utils/constants";
 import { Pane, Highlight, Underline } from "marks-pane";
+import type Layout from "../../layout";
+import type Section from "../../section";
+import type { Defer } from "../../utils/core";
+import type { EventEmitterMethods } from "../../utils/types";
+import type { MarkItem, PaneMarkItem, RequestFunction, SizeObject, View, ViewSettings, ViewSizeChange } from "../types";
 
-class IframeView {
-	constructor(section, options) {
+declare const MSApp: { execUnsafeLocalFunction(callback: () => void): void };
+
+interface IframeView extends EventEmitterMethods {}
+
+class IframeView implements View {
+	declare settings: ViewSettings;
+	declare id: string;
+	declare section: Section;
+	declare index: number;
+	declare element: HTMLElement;
+	declare added: boolean;
+	declare displayed: boolean;
+	declare rendered: boolean;
+	declare expanded?: boolean;
+	declare fixedWidth: number;
+	declare fixedHeight: number;
+	declare epubcfi: EpubCFI;
+	declare layout: Layout;
+	declare pane: Pane | undefined;
+	declare highlights: Record<string, PaneMarkItem>;
+	declare underlines: Record<string, PaneMarkItem>;
+	declare marks: Record<string, MarkItem>;
+	declare iframe: HTMLIFrameElement;
+	declare resizing: boolean;
+	declare rendering: boolean;
+	declare stopExpanding: boolean;
+	declare supportsSrcdoc: boolean;
+	declare sectionRender: Promise<string>;
+	declare contents: Contents;
+	declare window: Window;
+	declare document: Document;
+	declare writingMode: string;
+	declare blobUrl: string;
+	declare elementBounds: SizeObject;
+	declare prevBounds: ViewSizeChange;
+	declare lockedWidth: number;
+	declare lockedHeight: number;
+	declare _width: number;
+	declare _height: number;
+	declare _textWidth: number | null | undefined;
+	declare _textHeight: number | null | undefined;
+	declare _contentWidth: number | undefined;
+	declare _contentHeight: number | undefined;
+	declare _expanding: boolean;
+	declare _needsReframe: boolean;
+
+	constructor(section: Section, options?: Partial<ViewSettings>) {
 		this.settings = extend({
 			ignoreClass : "",
 			axis: undefined, //options.layout && options.layout.props.flow === "scrolled" ? "vertical" : "horizontal",
@@ -19,7 +70,7 @@ class IframeView {
 			forceRight: false,
 			allowScriptedContent: false,
 			allowPopups: false
-		}, options || {});
+		}, options || {}) as ViewSettings;
 
 		this.id = "epubjs-view-" + uuid();
 		this.section = section;
@@ -51,7 +102,7 @@ class IframeView {
 
 	}
 
-	container(axis) {
+	container(axis?: string) {
 		var element = document.createElement("div");
 
 		element.classList.add("epub-view");
@@ -79,14 +130,15 @@ class IframeView {
 		}
 
 		if(!this.element) {
-			this.element = this.createContainer();
+			// TODO(types): createContainer() does not exist; unreachable unless element was cleared
+			this.element = (this as unknown as { createContainer(): HTMLElement }).createContainer();
 		}
 
 		this.iframe = document.createElement("iframe");
 		this.iframe.id = this.id;
 		this.iframe.scrolling = "no"; // Might need to be removed: breaks ios width calculations
 		this.iframe.style.overflow = "hidden";
-		this.iframe.seamless = "seamless";
+		(this.iframe as HTMLIFrameElement & { seamless: string }).seamless = "seamless";
 		// Back up if seamless isn't supported
 		this.iframe.style.border = "none";
 
@@ -112,7 +164,7 @@ class IframeView {
 		this._width = 0;
 		this._height = 0;
 
-		this.element.setAttribute("ref", this.index);
+		this.element.setAttribute("ref", this.index as unknown as string);
 
 		this.added = true;
 
@@ -140,7 +192,7 @@ class IframeView {
 		return this.iframe;
 	}
 
-	render(request, show) {
+	render(request?: RequestFunction, show?: boolean) {
 
 		// view.onLayout = this.layout.format.bind(this.layout);
 		this.create();
@@ -154,16 +206,16 @@ class IframeView {
 
 		// Render Chain
 		return this.sectionRender
-			.then(function(contents){
+			.then(function(this: IframeView, contents: string){
 				return this.load(contents);
 			}.bind(this))
-			.then(function(){
+			.then(function(this: IframeView){
 
 				// find and report the writingMode axis
 				let writingMode = this.contents.writingMode();
 
 				// Set the axis based on the flow and writing mode
-				let axis;
+				let axis: string;
 				if (this.settings.flow === "scrolled") {
 					axis = (writingMode.indexOf("vertical") === 0) ? "horizontal" : "vertical";
 				} else {
@@ -182,12 +234,13 @@ class IframeView {
 
 
 				// apply the layout function to the contents
-				this.layout.format(this.contents, this.section, this.axis);
+				// TODO(types): this.axis is never set (the axis lives in this.settings.axis), so undefined is passed
+				this.layout.format(this.contents, this.section, (this as unknown as { axis?: string }).axis);
 
 				// Listen for events that require an expansion of the iframe
 				this.addListeners();
 
-				return new Promise((resolve, reject) => {
+				return new Promise<void>((resolve, reject) => {
 					// Expand the iframe to the full size of the content
 					this.expand();
 
@@ -197,13 +250,13 @@ class IframeView {
 					resolve();
 				});
 
-			}.bind(this), function(e){
+			}.bind(this), function(this: IframeView, e: unknown){
 				this.emit(EVENTS.VIEWS.LOAD_ERROR, e);
-				return new Promise((resolve, reject) => {
+				return new Promise<void>((resolve, reject) => {
 					reject(e);
 				});
 			}.bind(this))
-			.then(function() {
+			.then(function(this: IframeView) {
 				this.emit(EVENTS.VIEWS.RENDERED, this.section);
 			}.bind(this));
 
@@ -224,7 +277,7 @@ class IframeView {
 	}
 
 	// Determine locks base on settings
-	size(_width, _height) {
+	size(_width?: number, _height?: number) {
 		var width = _width || this.settings.width;
 		var height = _height || this.settings.height;
 
@@ -241,7 +294,7 @@ class IframeView {
 	}
 
 	// Lock an axis to element dimensions, taking borders into account
-	lock(what, width, height) {
+	lock(what: string, width: number, height: number) {
 		var elBorders = borders(this.element);
 		var iframeBorders;
 
@@ -281,10 +334,10 @@ class IframeView {
 	}
 
 	// Resize a single axis based on content dimensions
-	expand(force) {
+	expand(force?: boolean) {
 		var width = this.lockedWidth;
 		var height = this.lockedHeight;
-		var columns;
+		var columns: number;
 
 		var textWidth, textHeight;
 
@@ -333,8 +386,8 @@ class IframeView {
 		this._expanding = false;
 	}
 
-	reframe(width, height) {
-		var size;
+	reframe(width: number, height: number) {
+		var size: ViewSizeChange;
 
 		if(isNumber(width)){
 			this.element.style.width = width + "px";
@@ -381,8 +434,8 @@ class IframeView {
 	}
 
 
-	load(contents) {
-		var loading = new defer();
+	load(contents: string) {
+		var loading = new defer<Contents>();
 		var loaded = loading.promise;
 
 		if(!this.iframe) {
@@ -390,7 +443,7 @@ class IframeView {
 			return loaded;
 		}
 
-		this.iframe.onload = function(event) {
+		this.iframe.onload = function(this: IframeView, event: Event) {
 
 			this.onLoad(event, loading);
 
@@ -407,34 +460,34 @@ class IframeView {
 
 			this.element.appendChild(this.iframe);
 
-			this.document = this.iframe.contentDocument;
+			this.document = this.iframe.contentDocument!;
 
 			if(!this.document) {
 				loading.reject(new Error("No Document Available"));
 				return loaded;
 			}
 
-			this.iframe.contentDocument.open();
+			this.iframe.contentDocument!.open();
 			// For Cordova windows platform
-			if(window.MSApp && MSApp.execUnsafeLocalFunction) {
+			if((window as Window & { MSApp?: unknown }).MSApp && MSApp.execUnsafeLocalFunction) {
 				var outerThis = this;
 				MSApp.execUnsafeLocalFunction(function () {
-					outerThis.iframe.contentDocument.write(contents);
+					outerThis.iframe.contentDocument!.write(contents);
 				});
 			} else {
-				this.iframe.contentDocument.write(contents);
+				this.iframe.contentDocument!.write(contents);
 			}
-			this.iframe.contentDocument.close();
+			this.iframe.contentDocument!.close();
 
 		}
 
 		return loaded;
 	}
 
-	onLoad(event, promise) {
+	onLoad(event: Event, promise: Defer<Contents>) {
 
-		this.window = this.iframe.contentWindow;
-		this.document = this.iframe.contentDocument;
+		this.window = this.iframe.contentWindow!;
+		this.document = this.iframe.contentDocument!;
 
 		this.contents = new Contents(this.document, this.document.body, this.section.cfiBase, this.section.index);
 
@@ -447,7 +500,7 @@ class IframeView {
 			link = this.document.createElement("link");
 			link.setAttribute("rel", "canonical");
 			link.setAttribute("href", this.section.canonical);
-			this.document.querySelector("head").appendChild(link);
+			this.document.querySelector("head")!.appendChild(link);
 		}
 
 		this.contents.on(EVENTS.CONTENTS.EXPAND, () => {
@@ -459,7 +512,7 @@ class IframeView {
 			}
 		});
 
-		this.contents.on(EVENTS.CONTENTS.RESIZE, (e) => {
+		this.contents.on(EVENTS.CONTENTS.RESIZE, (e: unknown) => {
 			if(this.displayed && this.iframe) {
 				this.expand();
 				if (this.contents) {
@@ -471,7 +524,7 @@ class IframeView {
 		promise.resolve(this.contents);
 	}
 
-	setLayout(layout) {
+	setLayout(layout: Layout) {
 		this.layout = layout;
 
 		if (this.contents) {
@@ -480,7 +533,7 @@ class IframeView {
 		}
 	}
 
-	setAxis(axis) {
+	setAxis(axis: string) {
 
 		this.settings.axis = axis;
 
@@ -494,7 +547,7 @@ class IframeView {
 
 	}
 
-	setWritingMode(mode) {
+	setWritingMode(mode: string) {
 		// this.element.style.writingMode = writingMode;
 		this.writingMode = mode;
 	}
@@ -503,17 +556,17 @@ class IframeView {
 		//TODO: Add content listeners for expanding
 	}
 
-	removeListeners(layoutFunc) {
+	removeListeners(layoutFunc?: unknown) {
 		//TODO: remove content listeners for expanding
 	}
 
-	display(request) {
-		var displayed = new defer();
+	display(request?: RequestFunction) {
+		var displayed = new defer<IframeView>();
 
 		if (!this.displayed) {
 
 			this.render(request)
-				.then(function () {
+				.then(function (this: IframeView) {
 
 					this.emit(EVENTS.VIEWS.DISPLAYED, this);
 					this.onDisplayed(this);
@@ -521,8 +574,8 @@ class IframeView {
 					this.displayed = true;
 					displayed.resolve(this);
 
-				}.bind(this), function (err) {
-					displayed.reject(err, this);
+				}.bind(this), function (this: unknown, err: unknown) {
+					(displayed.reject as (reason: unknown, view: unknown) => void)(err, this);
 				});
 
 		} else {
@@ -543,7 +596,7 @@ class IframeView {
 			// Remind Safari to redraw the iframe
 			this.iframe.style.transform = "translateZ(0)";
 			this.iframe.offsetWidth;
-			this.iframe.style.transform = null;
+			this.iframe.style.transform = null!;
 		}
 
 		this.emit(EVENTS.VIEWS.SHOWN, this);
@@ -577,7 +630,7 @@ class IframeView {
 		return this.element.getBoundingClientRect();
 	}
 
-	locationOf(target) {
+	locationOf(target: string) {
 		var parentPos = this.iframe.getBoundingClientRect();
 		var targetPos = this.contents.locationOf(target, this.settings.ignoreClass);
 
@@ -587,15 +640,15 @@ class IframeView {
 		};
 	}
 
-	onDisplayed(view) {
+	onDisplayed(view: View) {
 		// Stub, override with a custom functions
 	}
 
-	onResize(view, e) {
+	onResize(view: View, e?: ViewSizeChange) {
 		// Stub, override with a custom functions
 	}
 
-	bounds(force) {
+	bounds(force?: boolean) {
 		if(force || !this.elementBounds) {
 			this.elementBounds = bounds(this.element);
 		}
@@ -603,7 +656,7 @@ class IframeView {
 		return this.elementBounds;
 	}
 
-	highlight(cfiRange, data={}, cb, className = "epubjs-hl", styles = {}) {
+	highlight(cfiRange: string, data: object = {}, cb?: Function, className = "epubjs-hl", styles: object = {}) {
 		if (!this.contents) {
 			return;
 		}
@@ -614,29 +667,29 @@ class IframeView {
 			this.emit(EVENTS.VIEWS.MARK_CLICKED, cfiRange, data);
 		};
 
-		data["epubcfi"] = cfiRange;
+		(data as Record<string, unknown>)["epubcfi"] = cfiRange;
 
 		if (!this.pane) {
 			this.pane = new Pane(this.iframe, this.element);
 		}
 
-		let m = new Highlight(range, className, data, attributes);
+		let m = new Highlight(range!, className, data, attributes);
 		let h = this.pane.addMark(m);
 
-		this.highlights[cfiRange] = { "mark": h, "element": h.element, "listeners": [emitter, cb] };
+		this.highlights[cfiRange] = { "mark": h, "element": h.element!, "listeners": [emitter, cb] };
 
-		h.element.setAttribute("ref", className);
-		h.element.addEventListener("click", emitter);
-		h.element.addEventListener("touchstart", emitter);
+		h.element!.setAttribute("ref", className);
+		h.element!.addEventListener("click", emitter);
+		h.element!.addEventListener("touchstart", emitter);
 
 		if (cb) {
-			h.element.addEventListener("click", cb);
-			h.element.addEventListener("touchstart", cb);
+			h.element!.addEventListener("click", cb as EventListener);
+			h.element!.addEventListener("touchstart", cb as EventListener);
 		}
 		return h;
 	}
 
-	underline(cfiRange, data={}, cb, className = "epubjs-ul", styles = {}) {
+	underline(cfiRange: string, data: object = {}, cb?: Function, className = "epubjs-ul", styles: object = {}) {
 		if (!this.contents) {
 			return;
 		}
@@ -646,29 +699,29 @@ class IframeView {
 			this.emit(EVENTS.VIEWS.MARK_CLICKED, cfiRange, data);
 		};
 
-		data["epubcfi"] = cfiRange;
+		(data as Record<string, unknown>)["epubcfi"] = cfiRange;
 
 		if (!this.pane) {
 			this.pane = new Pane(this.iframe, this.element);
 		}
 
-		let m = new Underline(range, className, data, attributes);
+		let m = new Underline(range!, className, data, attributes);
 		let h = this.pane.addMark(m);
 
-		this.underlines[cfiRange] = { "mark": h, "element": h.element, "listeners": [emitter, cb] };
+		this.underlines[cfiRange] = { "mark": h, "element": h.element!, "listeners": [emitter, cb] };
 
-		h.element.setAttribute("ref", className);
-		h.element.addEventListener("click", emitter);
-		h.element.addEventListener("touchstart", emitter);
+		h.element!.setAttribute("ref", className);
+		h.element!.addEventListener("click", emitter);
+		h.element!.addEventListener("touchstart", emitter);
 
 		if (cb) {
-			h.element.addEventListener("click", cb);
-			h.element.addEventListener("touchstart", cb);
+			h.element!.addEventListener("click", cb as EventListener);
+			h.element!.addEventListener("touchstart", cb as EventListener);
 		}
 		return h;
 	}
 
-	mark(cfiRange, data={}, cb) {
+	mark(cfiRange: string, data: object = {}, cb?: Function) {
 		if (!this.contents) {
 			return;
 		}
@@ -685,7 +738,7 @@ class IframeView {
 		let container = range.commonAncestorContainer;
 		let parent = (container.nodeType === 1) ? container : container.parentNode;
 
-		let emitter = (e) => {
+		let emitter = (e: Event) => {
 			this.emit(EVENTS.VIEWS.MARK_CLICKED, cfiRange, data);
 		};
 
@@ -694,7 +747,7 @@ class IframeView {
 			range.selectNodeContents(container);
 		} else if (range.collapsed) { // Webkit doesn't like collapsed ranges
 			range = new Range();
-			range.selectNodeContents(parent);
+			range.selectNodeContents(parent!);
 		}
 
 		let mark = this.document.createElement("a");
@@ -705,13 +758,13 @@ class IframeView {
 
 		if (data) {
 			Object.keys(data).forEach((key) => {
-				mark.dataset[key] = data[key];
+				mark.dataset[key] = (data as Record<string, string>)[key];
 			});
 		}
 
 		if (cb) {
-			mark.addEventListener("click", cb);
-			mark.addEventListener("touchstart", cb);
+			mark.addEventListener("click", cb as EventListener);
+			mark.addEventListener("touchstart", cb as EventListener);
 		}
 
 		mark.addEventListener("click", emitter);
@@ -726,7 +779,7 @@ class IframeView {
 		return parent;
 	}
 
-	placeMark(element, range) {
+	placeMark(element: HTMLElement, range: Range) {
 		let top, right, left;
 
 		if(this.layout.name === "pre-paginated" ||
@@ -744,7 +797,7 @@ class IframeView {
 				if (!left || rect.left < left) {
 					left = rect.left;
 					// right = rect.right;
-					right = Math.ceil(left / this.layout.props.pageWidth) * this.layout.props.pageWidth - (this.layout.gap / 2);
+					right = Math.ceil(left / this.layout.props.pageWidth!) * this.layout.props.pageWidth! - (this.layout.gap / 2);
 					top = rect.top;
 				}
 			}
@@ -754,46 +807,46 @@ class IframeView {
 		element.style.left = `${right}px`;
 	}
 
-	unhighlight(cfiRange) {
-		let item;
+	unhighlight(cfiRange: string) {
+		let item: PaneMarkItem;
 		if (cfiRange in this.highlights) {
 			item = this.highlights[cfiRange];
 
-			this.pane.removeMark(item.mark);
+			this.pane!.removeMark(item.mark);
 			item.listeners.forEach((l) => {
 				if (l) {
-					item.element.removeEventListener("click", l);
-					item.element.removeEventListener("touchstart", l);
+					item.element.removeEventListener("click", l as EventListener);
+					item.element.removeEventListener("touchstart", l as EventListener);
 				};
 			});
 			delete this.highlights[cfiRange];
 		}
 	}
 
-	ununderline(cfiRange) {
-		let item;
+	ununderline(cfiRange: string) {
+		let item: PaneMarkItem;
 		if (cfiRange in this.underlines) {
 			item = this.underlines[cfiRange];
-			this.pane.removeMark(item.mark);
+			this.pane!.removeMark(item.mark);
 			item.listeners.forEach((l) => {
 				if (l) {
-					item.element.removeEventListener("click", l);
-					item.element.removeEventListener("touchstart", l);
+					item.element.removeEventListener("click", l as EventListener);
+					item.element.removeEventListener("touchstart", l as EventListener);
 				};
 			});
 			delete this.underlines[cfiRange];
 		}
 	}
 
-	unmark(cfiRange) {
-		let item;
+	unmark(cfiRange: string) {
+		let item: MarkItem;
 		if (cfiRange in this.marks) {
 			item = this.marks[cfiRange];
 			this.element.removeChild(item.element);
 			item.listeners.forEach((l) => {
 				if (l) {
-					item.element.removeEventListener("click", l);
-					item.element.removeEventListener("touchstart", l);
+					item.element.removeEventListener("click", l as EventListener);
+					item.element.removeEventListener("touchstart", l as EventListener);
 				};
 			});
 			delete this.marks[cfiRange];
@@ -832,13 +885,13 @@ class IframeView {
 				this.pane = undefined;
 			}
 
-			this.iframe = undefined;
-			this.contents = undefined;
+			this.iframe = undefined!;
+			this.contents = undefined!;
 
 			this._textWidth = null;
 			this._textHeight = null;
-			this._width = null;
-			this._height = null;
+			this._width = null!;
+			this._height = null!;
 		}
 
 		// this.element.style.height = "0px";

@@ -152,7 +152,13 @@ npm test
 
 Builds are concatenated and minified using [webpack](https://webpack.js.org/) and [babel](https://babeljs.io/)
 
-To generate a new build run
+The source is written in strict TypeScript. To type check it run
+
+```javascript
+npm run typecheck
+```
+
+To compile `lib/` (CommonJS), `es/` (ES modules) and `types/` (declarations) run
 
 ```javascript
 npm run prepare
@@ -163,6 +169,14 @@ or to continuously build run
 ```javascript
 npm run watch
 ```
+
+To build the bundles in `dist/` run
+
+```javascript
+npm run build:all
+```
+
+webpack 4 needs `NODE_OPTIONS=--openssl-legacy-provider` on Node 17 and later.
 
 ## Hooks
 

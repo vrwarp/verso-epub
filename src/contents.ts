@@ -2,6 +2,8 @@ import EventEmitter from "event-emitter";
 import {isNumber, prefixed, borders, defaults} from "./utils/core";
 import EpubCFI from "./epubcfi";
 import Mapping from "./mapping";
+import type { EpubCFIPair, MappingLayout } from "./mapping";
+import type { EventEmitterMethods } from "./utils/types";
 import {replaceLinks} from "./utils/replacements";
 import { EPUBJS_VERSION, EVENTS, DOM_EVENTS } from "./utils/constants";
 
@@ -13,6 +15,45 @@ const isWebkit = hasNavigator && !isChrome && /AppleWebKit/.test(navigator.userA
 const ELEMENT_NODE = 1;
 const TEXT_NODE = 3;
 
+export interface ViewportSettings {
+	width?: string | number;
+	height?: string | number;
+	scale?: string | number;
+	scalable?: string | number;
+	minimum?: string | number;
+	maximum?: string | number;
+}
+
+export interface ContentsSize {
+	width: number;
+	height: number;
+}
+
+/** [property, value, important] */
+export type StyleDeclarationTuple = [string, string | number, boolean?];
+
+/** Argument of addStylesheetRules: a list of rules, or an object keyed by selector */
+export type StylesheetRules =
+	Array<[string, ...StyleDeclarationTuple[]] | [string, StyleDeclarationTuple[]]> |
+	Record<string, Record<string, string | number> | Array<Record<string, string | number>>>;
+
+export interface EpubReadingSystem {
+	name: string;
+	version: string;
+	layoutStyle: string;
+	hasFeature(feature: string): boolean;
+}
+
+type EpubNavigator = Navigator & { epubReadingSystem?: EpubReadingSystem };
+
+/** Old IE load-state members still checked when loading stylesheets and scripts */
+interface LegacyReadyState {
+	readyState?: string;
+	onreadystatechange?: ((this: GlobalEventHandlers & LegacyReadyState) => void) | null;
+}
+
+interface Contents extends EventEmitterMethods {}
+
 /**
 	* Handles DOM manipulation, queries and events for View contents
 	* @class
@@ -22,14 +63,34 @@ const TEXT_NODE = 3;
 	* @param {number} sectionIndex Index in Spine of Conntent's Section
 	*/
 class Contents {
-	constructor(doc, content, cfiBase, sectionIndex) {
+	declare epubcfi: EpubCFI;
+	declare document: Document;
+	declare documentElement: HTMLElement;
+	declare content: HTMLElement;
+	declare window: Window;
+	declare _size: ContentsSize;
+	declare sectionIndex: number;
+	declare cfiBase: string;
+	declare called: number;
+	declare active: boolean;
+	declare observer?: ResizeObserver | MutationObserver;
+	declare expanding?: ReturnType<typeof setTimeout>;
+	declare selectionEndTimeout?: ReturnType<typeof setTimeout>;
+	declare onResize?: (size: ContentsSize) => void;
+	declare _expanding?: boolean;
+	declare _resizeCheck?: () => void;
+	declare _triggerEvent?: (e: Event) => void;
+	declare _onSelectionChange?: (e: Event) => void;
+	declare _layoutStyle?: string;
+
+	constructor(doc: Document, content?: HTMLElement | null, cfiBase?: string, sectionIndex?: number) {
 		// Blank Cfi for Parsing
 		this.epubcfi = new EpubCFI();
 
 		this.document = doc;
 		this.documentElement =  this.document.documentElement;
 		this.content = content || this.document.body;
-		this.window = this.document.defaultView;
+		this.window = this.document.defaultView!;
 
 		this._size = {
 			width: 0,
@@ -48,7 +109,7 @@ class Contents {
 	/**
 		* Get DOM events that are listened for and passed along
 		*/
-	static get listenedEvents() {
+	static get listenedEvents(): string[] {
 		return DOM_EVENTS;
 	}
 
@@ -57,7 +118,7 @@ class Contents {
 		* @param {number} [w]
 		* @returns {number} width
 		*/
-	width(w) {
+	width(w?: number | string): number {
 		// var frame = this.documentElement;
 		var frame = this.content;
 
@@ -66,7 +127,7 @@ class Contents {
 		}
 
 		if (w) {
-			frame.style.width = w;
+			frame.style.width = w as string;
 			// this.content.style.width = w;
 		}
 
@@ -80,7 +141,7 @@ class Contents {
 		* @param {number} [h]
 		* @returns {number} height
 		*/
-	height(h) {
+	height(h?: number | string): number {
 		// var frame = this.documentElement;
 		var frame = this.content;
 
@@ -89,7 +150,7 @@ class Contents {
 		}
 
 		if (h) {
-			frame.style.height = h;
+			frame.style.height = h as string;
 			// this.content.style.height = h;
 		}
 
@@ -102,7 +163,7 @@ class Contents {
 		* @param {number} [w]
 		* @returns {number} width
 		*/
-	contentWidth(w) {
+	contentWidth(w?: number | string): number {
 
 		var content = this.content || this.document.body;
 
@@ -111,7 +172,7 @@ class Contents {
 		}
 
 		if (w) {
-			content.style.width = w;
+			content.style.width = w as string;
 		}
 
 		return parseInt(this.window.getComputedStyle(content)["width"]);
@@ -124,7 +185,7 @@ class Contents {
 		* @param {number} [h]
 		* @returns {number} height
 		*/
-	contentHeight(h) {
+	contentHeight(h?: number | string): number {
 
 		var content = this.content || this.document.body;
 
@@ -133,7 +194,7 @@ class Contents {
 		}
 
 		if (h) {
-			content.style.height = h;
+			content.style.height = h as string;
 		}
 
 		return parseInt(this.window.getComputedStyle(content)["height"]);
@@ -144,9 +205,9 @@ class Contents {
 		* Get the width of the text using Range
 		* @returns {number} width
 		*/
-	textWidth() {
-		let rect;
-		let width;
+	textWidth(): number {
+		let rect: DOMRect;
+		let width: number;
 		let range = this.document.createRange();
 		let content = this.content || this.document.body;
 		let border = borders(content);
@@ -169,9 +230,9 @@ class Contents {
 		* Get the height of the text using Range
 		* @returns {number} height
 		*/
-	textHeight() {
-		let rect;
-		let height;
+	textHeight(): number {
+		let rect: DOMRect;
+		let height: number;
 		let range = this.document.createRange();
 		let content = this.content || this.document.body;
 
@@ -187,7 +248,7 @@ class Contents {
 		* Get documentElement scrollWidth
 		* @returns {number} width
 		*/
-	scrollWidth() {
+	scrollWidth(): number {
 		var width = this.documentElement.scrollWidth;
 
 		return width;
@@ -197,7 +258,7 @@ class Contents {
 		* Get documentElement scrollHeight
 		* @returns {number} height
 		*/
-	scrollHeight() {
+	scrollHeight(): number {
 		var height = this.documentElement.scrollHeight;
 
 		return height;
@@ -207,7 +268,7 @@ class Contents {
 		* Set overflow css style of the contents
 		* @param {string} [overflow]
 		*/
-	overflow(overflow) {
+	overflow(overflow?: string): string {
 
 		if (overflow) {
 			this.documentElement.style.overflow = overflow;
@@ -220,7 +281,7 @@ class Contents {
 		* Set overflowX css style of the documentElement
 		* @param {string} [overflow]
 		*/
-	overflowX(overflow) {
+	overflowX(overflow?: string): string {
 
 		if (overflow) {
 			this.documentElement.style.overflowX = overflow;
@@ -233,7 +294,7 @@ class Contents {
 		* Set overflowY css style of the documentElement
 		* @param {string} [overflow]
 		*/
-	overflowY(overflow) {
+	overflowY(overflow?: string): string {
 
 		if (overflow) {
 			this.documentElement.style.overflowY = overflow;
@@ -248,7 +309,7 @@ class Contents {
 		* @param {string} value
 		* @param {boolean} [priority] set as "important"
 		*/
-	css(property, value, priority) {
+	css(property: string, value?: string, priority?: boolean): string {
 		var content = this.content || this.document.body;
 
 		if (value) {
@@ -257,7 +318,7 @@ class Contents {
 			content.style.removeProperty(property);
 		}
 
-		return this.window.getComputedStyle(content)[property];
+		return this.window.getComputedStyle(content)[property as "width"];
 	}
 
 	/**
@@ -270,11 +331,11 @@ class Contents {
 		* @param {string} [options.maximum]
 		* @param {string} [options.scalable]
 		*/
-	viewport(options) {
+	viewport(options?: ViewportSettings): ViewportSettings {
 		var _width, _height, _scale, _minimum, _maximum, _scalable;
 		// var width, height, scale, minimum, maximum, scalable;
 		var $viewport = this.document.querySelector("meta[name='viewport']");
-		var parsed = {
+		var parsed: ViewportSettings = {
 			"width": undefined,
 			"height": undefined,
 			"scale": undefined,
@@ -282,15 +343,15 @@ class Contents {
 			"maximum": undefined,
 			"scalable": undefined
 		};
-		var newContent = [];
-		var settings = {};
+		var newContent: string[] = [];
+		var settings = {} as ViewportSettings;
 
 		/*
 		* check for the viewport size
 		* <meta name="viewport" content="width=1024,height=697" />
 		*/
 		if($viewport && $viewport.hasAttribute("content")) {
-			let content = $viewport.getAttribute("content");
+			let content = $viewport.getAttribute("content")!;
 			let _width = content.match(/width\s*=\s*([^,]*)/);
 			let _height = content.match(/height\s*=\s*([^,]*)/);
 			let _scale = content.match(/initial-scale\s*=\s*([^,]*)/);
@@ -355,7 +416,7 @@ class Contents {
 			if (!$viewport) {
 				$viewport = this.document.createElement("meta");
 				$viewport.setAttribute("name", "viewport");
-				this.document.querySelector("head").appendChild($viewport);
+				this.document.querySelector("head")!.appendChild($viewport);
 			}
 
 			$viewport.setAttribute("content", newContent.join(", "));
@@ -371,7 +432,7 @@ class Contents {
 	 * Event emitter for when the contents has expanded
 	 * @private
 	 */
-	expand() {
+	expand(): void {
 		this.emit(EVENTS.CONTENTS.EXPAND);
 	}
 
@@ -379,7 +440,7 @@ class Contents {
 	 * Add DOM listeners
 	 * @private
 	 */
-	listeners() {
+	listeners(): void {
 		this.imageLoadListeners();
 
 		this.mediaQueryListeners();
@@ -408,7 +469,7 @@ class Contents {
 	 * Remove DOM listeners
 	 * @private
 	 */
-	removeListeners() {
+	removeListeners(): void {
 
 		this.removeEventListeners();
 
@@ -426,7 +487,7 @@ class Contents {
 	 * emit 'resize' event if it has.
 	 * @private
 	 */
-	resizeCheck() {
+	resizeCheck(): void {
 		let width = this.textWidth();
 		let height = this.textHeight();
 
@@ -446,7 +507,7 @@ class Contents {
 	 * Poll for resize detection
 	 * @private
 	 */
-	resizeListeners() {
+	resizeListeners(): void {
 		var width, height;
 		// Test size again
 		clearTimeout(this.expanding);
@@ -458,7 +519,7 @@ class Contents {
 	 * Listen for visibility of tab to change
 	 * @private
 	 */
-	visibilityListeners() {
+	visibilityListeners(): void {
 		document.addEventListener("visibilitychange", () => {
 			if (document.visibilityState === "visible" && this.active === false) {
 				this.active = true;
@@ -474,7 +535,7 @@ class Contents {
 	 * Use css transitions to detect resize
 	 * @private
 	 */
-	transitionListeners() {
+	transitionListeners(): void {
 		let body = this.content;
 
 		body.style['transitionProperty'] = "font, font-size, font-size-adjust, font-stretch, font-variation-settings, font-weight, width, height";
@@ -491,16 +552,16 @@ class Contents {
 	 * Adapted from: https://github.com/tylergaw/media-query-events/blob/master/js/mq-events.js
 	 * @private
 	 */
-	mediaQueryListeners() {
+	mediaQueryListeners(): void {
 		var sheets = this.document.styleSheets;
-		var mediaChangeHandler = function(m){
+		var mediaChangeHandler = function(this: Contents, m: MediaQueryListEvent){
 			if(m.matches && !this._expanding) {
 				setTimeout(this.expand.bind(this), 1);
 			}
 		}.bind(this);
 
 		for (var i = 0; i < sheets.length; i += 1) {
-			var rules;
+			var rules: CSSRuleList;
 			// Firefox errors if we access cssRules cross-domain
 			try {
 				rules = sheets[i].cssRules;
@@ -510,8 +571,8 @@ class Contents {
 			if(!rules) return; // Stylesheets changed
 			for (var j = 0; j < rules.length; j += 1) {
 				//if (rules[j].constructor === CSSMediaRule) {
-				if(rules[j].media){
-					var mql = this.window.matchMedia(rules[j].media.mediaText);
+				if((rules[j] as CSSMediaRule).media){
+					var mql = this.window.matchMedia((rules[j] as CSSMediaRule).media.mediaText);
 					mql.addListener(mediaChangeHandler);
 					//mql.onchange = mediaChangeHandler;
 				}
@@ -523,7 +584,7 @@ class Contents {
 	 * Use ResizeObserver to listen for changes in the DOM and check for resize
 	 * @private
 	 */
-	resizeObservers() {
+	resizeObservers(): void {
 		// create an observer instance
 		this.observer = new ResizeObserver((e) => {
 			requestAnimationFrame(this.resizeCheck.bind(this));
@@ -537,7 +598,7 @@ class Contents {
 	 * Use MutationObserver to listen for changes in the DOM and check for resize
 	 * @private
 	 */
-	mutationObservers() {
+	mutationObservers(): void {
 		// create an observer instance
 		this.observer = new MutationObserver((mutations) => {
 			this.resizeCheck();
@@ -554,9 +615,9 @@ class Contents {
 	 * Test if images are loaded or add listener for when they load
 	 * @private
 	 */
-	imageLoadListeners() {
+	imageLoadListeners(): void {
 		var images = this.document.querySelectorAll("img");
-		var img;
+		var img: HTMLImageElement;
 		for (var i = 0; i < images.length; i++) {
 			img = images[i];
 
@@ -571,12 +632,12 @@ class Contents {
 	 * Listen for font load and check for resize when loaded
 	 * @private
 	 */
-	fontLoadListeners() {
+	fontLoadListeners(): void {
 		if (!this.document || !this.document.fonts) {
 			return;
 		}
 
-		this.document.fonts.ready.then(function () {
+		this.document.fonts.ready.then(function (this: Contents) {
 			this.resizeCheck();
 		}.bind(this));
 
@@ -586,7 +647,7 @@ class Contents {
 	 * Get the documentElement
 	 * @returns {element} documentElement
 	 */
-	root() {
+	root(): HTMLElement | null {
 		if(!this.document) return null;
 		return this.document.documentElement;
 	}
@@ -597,8 +658,8 @@ class Contents {
 	 * @param {string} [ignoreClass] for the cfi
 	 * @returns { {left: Number, top: Number }
 	 */
-	locationOf(target, ignoreClass) {
-		var position;
+	locationOf(target: string | EpubCFI, ignoreClass?: string): { left: number; top: number } {
+		var position: DOMRect | undefined;
 		var targetPos = {"left": 0, "top": 0};
 
 		if(!this.document) return targetPos;
@@ -615,9 +676,9 @@ class Contents {
 						// true. This in turn leads to inconsistent behaviour when calling
 						// getBoundingRect. Wrong bounds lead to the wrong page being displayed.
 						// https://developer.microsoft.com/en-us/microsoft-edge/platform/issues/15684911/
-						let pos = range.startContainer.textContent.indexOf(" ", range.startOffset);
+						let pos = range.startContainer.textContent!.indexOf(" ", range.startOffset);
 						if (pos == -1) {
-							pos = range.startContainer.textContent.length;
+							pos = range.startContainer.textContent!.length;
 						}
 						range.setEnd(range.startContainer, pos);
 					}
@@ -626,7 +687,7 @@ class Contents {
 				}
 
 				if (range.startContainer.nodeType === Node.ELEMENT_NODE) {
-					position = range.startContainer.getBoundingClientRect();
+					position = (range.startContainer as Element).getBoundingClientRect();
 					targetPos.left = position.left;
 					targetPos.top = position.top;
 				} else {
@@ -639,8 +700,8 @@ class Contents {
 						let newRange = new Range();
 						try {
 							if (container.nodeType === ELEMENT_NODE) {
-								position = container.getBoundingClientRect();
-							} else if (range.startOffset + 2 < container.length) {
+								position = (container as Element).getBoundingClientRect();
+							} else if (range.startOffset + 2 < (container as Text).length) {
 								newRange.setStart(container, range.startOffset);
 								newRange.setEnd(container, range.startOffset + 2);
 								position = newRange.getBoundingClientRect();
@@ -649,10 +710,10 @@ class Contents {
 								newRange.setEnd(container, range.startOffset);
 								position = newRange.getBoundingClientRect();
 							} else { // empty, return the parent element
-								position = container.parentNode.getBoundingClientRect();
+								position = (container.parentNode as Element).getBoundingClientRect();
 							}
 						} catch (e) {
-							console.error(e, e.stack);
+							console.error(e, (e as Error).stack);
 						}
 					} else {
 						position = range.getBoundingClientRect();
@@ -689,9 +750,9 @@ class Contents {
 	 * Append a stylesheet link to the document head
 	 * @param {string} src url
 	 */
-	addStylesheet(src) {
-		return new Promise(function(resolve, reject){
-			var $stylesheet;
+	addStylesheet(src: string): Promise<boolean> {
+		return new Promise<boolean>(function(this: Contents, resolve: (value: boolean) => void, reject: (reason?: unknown) => void){
+			var $stylesheet: (HTMLLinkElement & LegacyReadyState) | null;
 			var ready = false;
 
 			if(!this.document) {
@@ -700,7 +761,7 @@ class Contents {
 			}
 
 			// Check if link already exists
-			$stylesheet = this.document.querySelector("link[href='"+src+"']");
+			$stylesheet = this.document.querySelector<HTMLLinkElement>("link[href='"+src+"']");
 			if ($stylesheet) {
 				resolve(true);
 				return; // already present
@@ -710,7 +771,7 @@ class Contents {
 			$stylesheet.type = "text/css";
 			$stylesheet.rel = "stylesheet";
 			$stylesheet.href = src;
-			$stylesheet.onload = $stylesheet.onreadystatechange = function() {
+			$stylesheet.onload = $stylesheet.onreadystatechange = function(this: GlobalEventHandlers & LegacyReadyState) {
 				if ( !ready && (!this.readyState || this.readyState == "complete") ) {
 					ready = true;
 					// Let apply
@@ -725,14 +786,14 @@ class Contents {
 		}.bind(this));
 	}
 
-	_getStylesheetNode(key) {
-		var styleEl;
+	_getStylesheetNode(key?: string): HTMLStyleElement | false {
+		var styleEl: HTMLStyleElement;
 		key = "epubjs-inserted-css-" + (key || '');
 
 		if(!this.document) return false;
 
 		// Check if link already exists
-		styleEl = this.document.getElementById(key);
+		styleEl = this.document.getElementById(key) as HTMLStyleElement;
 		if (!styleEl) {
 			styleEl = this.document.createElement("style");
 			styleEl.id = key;
@@ -747,11 +808,11 @@ class Contents {
 	 * @param {string} serializedCss
 	 * @param {string} key If the key is the same, the CSS will be replaced instead of inserted
 	 */
-	addStylesheetCss(serializedCss, key) {
+	addStylesheetCss(serializedCss: string, key?: string): boolean {
 		if(!this.document || !serializedCss) return false;
 
-		var styleEl;
-		styleEl = this._getStylesheetNode(key);
+		var styleEl: HTMLStyleElement;
+		styleEl = this._getStylesheetNode(key) as HTMLStyleElement;
 		styleEl.innerHTML = serializedCss;
 
 		return true;
@@ -764,25 +825,25 @@ class Contents {
 	 * @param {array | object} rules
 	 * @param {string} key If the key is the same, the CSS will be replaced instead of inserted
 	 */
-	addStylesheetRules(rules, key) {
-		var styleSheet;
+	addStylesheetRules(rules: StylesheetRules | object, key?: string): void {
+		var styleSheet: CSSStyleSheet;
 
-		if(!this.document || !rules || rules.length === 0) return;
+		if(!this.document || !rules || (rules as unknown[]).length === 0) return;
 
 		// Grab style sheet
-		styleSheet = this._getStylesheetNode(key).sheet;
+		styleSheet = (this._getStylesheetNode(key) as HTMLStyleElement).sheet!;
 
 		if (Object.prototype.toString.call(rules) === "[object Array]") {
-			for (var i = 0, rl = rules.length; i < rl; i++) {
-				var j = 1, rule = rules[i], selector = rules[i][0], propStr = "";
+			for (var i = 0, rl = (rules as unknown[]).length; i < rl; i++) {
+				var j = 1, rule = (rules as unknown[][])[i], selector = (rules as unknown[][])[i][0] as string, propStr = "";
 				// If the second argument of a rule is an array of arrays, correct our variables.
-				if (Object.prototype.toString.call(rule[1][0]) === "[object Array]") {
-					rule = rule[1];
+				if (Object.prototype.toString.call((rule[1] as unknown[])[0]) === "[object Array]") {
+					rule = rule[1] as unknown[];
 					j = 0;
 				}
 
 				for (var pl = rule.length; j < pl; j++) {
-					var prop = rule[j];
+					var prop = rule[j] as StyleDeclarationTuple;
 					propStr += prop[0] + ":" + prop[1] + (prop[2] ? " !important" : "") + ";\n";
 				}
 
@@ -792,7 +853,7 @@ class Contents {
 		} else {
 			const selectors = Object.keys(rules);
 			selectors.forEach((selector) => {
-				const definition = rules[selector];
+				const definition = (rules as Record<string, Record<string, unknown> | Array<Record<string, unknown>>>)[selector];
 				if (Array.isArray(definition)) {
 					definition.forEach((item) => {
 						const _rules = Object.keys(item);
@@ -817,10 +878,10 @@ class Contents {
 	 * @param {string} src url
 	 * @returns {Promise} loaded
 	 */
-	addScript(src) {
+	addScript(src: string): Promise<boolean> {
 
-		return new Promise(function(resolve, reject){
-			var $script;
+		return new Promise<boolean>(function(this: Contents, resolve: (value: boolean) => void, reject: (reason?: unknown) => void){
+			var $script: HTMLScriptElement & LegacyReadyState;
 			var ready = false;
 
 			if(!this.document) {
@@ -832,7 +893,7 @@ class Contents {
 			$script.type = "text/javascript";
 			$script.async = true;
 			$script.src = src;
-			$script.onload = $script.onreadystatechange = function() {
+			$script.onload = $script.onreadystatechange = function(this: GlobalEventHandlers & LegacyReadyState) {
 				if ( !ready && (!this.readyState || this.readyState == "complete") ) {
 					ready = true;
 					setTimeout(function(){
@@ -850,8 +911,8 @@ class Contents {
 	 * Add a class to the contents container
 	 * @param {string} className
 	 */
-	addClass(className) {
-		var content;
+	addClass(className: string): void {
+		var content: HTMLElement;
 
 		if(!this.document) return;
 
@@ -867,8 +928,8 @@ class Contents {
 	 * Remove a class from the contents container
 	 * @param {string} removeClass
 	 */
-	removeClass(className) {
-		var content;
+	removeClass(className: string): void {
+		var content: HTMLElement;
 
 		if(!this.document) return;
 
@@ -884,15 +945,15 @@ class Contents {
 	 * Add DOM event listeners
 	 * @private
 	 */
-	addEventListeners(){
+	addEventListeners(): void{
 		if(!this.document) {
 			return;
 		}
 
 		this._triggerEvent = this.triggerEvent.bind(this);
 
-		DOM_EVENTS.forEach(function(eventName){
-			this.document.addEventListener(eventName, this._triggerEvent, { passive: true });
+		DOM_EVENTS.forEach(function(this: Contents, eventName: string){
+			this.document.addEventListener(eventName, this._triggerEvent!, { passive: true });
 		}, this);
 
 	}
@@ -901,12 +962,12 @@ class Contents {
 	 * Remove DOM event listeners
 	 * @private
 	 */
-	removeEventListeners(){
+	removeEventListeners(): void{
 		if(!this.document) {
 			return;
 		}
-		DOM_EVENTS.forEach(function(eventName){
-			this.document.removeEventListener(eventName, this._triggerEvent, { passive: true });
+		DOM_EVENTS.forEach(function(this: Contents, eventName: string){
+			this.document.removeEventListener(eventName, this._triggerEvent!, { passive: true } as EventListenerOptions);
 		}, this);
 		this._triggerEvent = undefined;
 	}
@@ -915,7 +976,7 @@ class Contents {
 	 * Emit passed browser events
 	 * @private
 	 */
-	triggerEvent(e){
+	triggerEvent(e: Event): void{
 		this.emit(e.type, e);
 	}
 
@@ -923,7 +984,7 @@ class Contents {
 	 * Add listener for text selection
 	 * @private
 	 */
-	addSelectionListeners(){
+	addSelectionListeners(): void{
 		if(!this.document) {
 			return;
 		}
@@ -935,11 +996,11 @@ class Contents {
 	 * Remove listener for text selection
 	 * @private
 	 */
-	removeSelectionListeners(){
+	removeSelectionListeners(): void{
 		if(!this.document) {
 			return;
 		}
-		this.document.removeEventListener("selectionchange", this._onSelectionChange, { passive: true });
+		this.document.removeEventListener("selectionchange", this._onSelectionChange!, { passive: true } as EventListenerOptions);
 		this._onSelectionChange = undefined;
 	}
 
@@ -947,11 +1008,11 @@ class Contents {
 	 * Handle getting text on selection
 	 * @private
 	 */
-	onSelectionChange(e){
+	onSelectionChange(e: Event): void{
 		if (this.selectionEndTimeout) {
 			clearTimeout(this.selectionEndTimeout);
 		}
-		this.selectionEndTimeout = setTimeout(function() {
+		this.selectionEndTimeout = setTimeout(function(this: Contents) {
 			var selection = this.window.getSelection();
 			this.triggerSelectedEvent(selection);
 		}.bind(this), 250);
@@ -961,8 +1022,8 @@ class Contents {
 	 * Emit event on text selection
 	 * @private
 	 */
-	triggerSelectedEvent(selection){
-		var range, cfirange;
+	triggerSelectedEvent(selection: Selection | null): void{
+		var range: Range, cfirange: string;
 
 		if (selection && selection.rangeCount > 0) {
 			range = selection.getRangeAt(0);
@@ -981,7 +1042,7 @@ class Contents {
 	 * @param {string} [ignoreClass]
 	 * @returns {Range} range
 	 */
-	range(_cfi, ignoreClass){
+	range(_cfi: string | EpubCFI, ignoreClass?: string): Range | null{
 		var cfi = new EpubCFI(_cfi);
 		return cfi.toRange(this.document, ignoreClass);
 	}
@@ -992,7 +1053,7 @@ class Contents {
 	 * @param {string} [ignoreClass]
 	 * @returns {EpubCFI} cfi
 	 */
-	cfiFromRange(range, ignoreClass){
+	cfiFromRange(range: Range, ignoreClass?: string): string{
 		return new EpubCFI(range, this.cfiBase, ignoreClass).toString();
 	}
 
@@ -1002,14 +1063,15 @@ class Contents {
 	 * @param {string} [ignoreClass]
 	 * @returns {EpubCFI} cfi
 	 */
-	cfiFromNode(node, ignoreClass){
+	cfiFromNode(node: Node, ignoreClass?: string): string{
 		return new EpubCFI(node, this.cfiBase, ignoreClass).toString();
 	}
 
 	// TODO: find where this is used - remove?
-	map(layout){
+	map(layout: MappingLayout): EpubCFIPair[]{
 		var map = new Mapping(layout);
-		return map.section();
+		// TODO(types): section() requires a view; calling it without one throws
+		return (map.section as () => EpubCFIPair[])();
 	}
 
 	/**
@@ -1017,20 +1079,20 @@ class Contents {
 	 * @param {number} [width]
 	 * @param {number} [height]
 	 */
-	size(width, height){
-		var viewport = { scale: 1.0, scalable: "no" };
+	size(width?: number | null, height?: number | null): void{
+		var viewport: ViewportSettings = { scale: 1.0, scalable: "no" };
 
 		this.layoutStyle("scrolling");
 
-		if (width >= 0) {
-			this.width(width);
-			viewport.width = width;
-			this.css("padding", "0 "+(width/12)+"px");
+		if (width! >= 0) {
+			this.width(width!);
+			viewport.width = width!;
+			this.css("padding", "0 "+(width!/12)+"px");
 		}
 
-		if (height >= 0) {
-			this.height(height);
-			viewport.height = height;
+		if (height! >= 0) {
+			this.height(height!);
+			viewport.height = height!;
 		}
 
 		this.css("margin", "0");
@@ -1047,7 +1109,7 @@ class Contents {
 	 * @param {number} columnWidth
 	 * @param {number} gap
 	 */
-	columns(width, height, columnWidth, gap, dir){
+	columns(width: number, height: number, columnWidth: number, gap: number, dir?: string): void{
 		let COLUMN_AXIS = prefixed("column-axis");
 		let COLUMN_GAP = prefixed("column-gap");
 		let COLUMN_WIDTH = prefixed("column-width");
@@ -1108,7 +1170,7 @@ class Contents {
 	 * @param {number} offsetX
 	 * @param {number} offsetY
 	 */
-	scaler(scale, offsetX, offsetY){
+	scaler(scale: number, offsetX: number, offsetY: number): void{
 		var scaleStr = "scale(" + scale + ")";
 		var translateStr = "";
 		// this.css("position", "absolute"));
@@ -1126,10 +1188,10 @@ class Contents {
 	 * @param {number} width
 	 * @param {number} height
 	 */
-	fit(width, height, section){
+	fit(width: number, height: number, section?: { properties: string[] }): void{
 		var viewport = this.viewport();
-		var viewportWidth = parseInt(viewport.width);
-		var viewportHeight = parseInt(viewport.height);
+		var viewportWidth = parseInt(viewport.width as string);
+		var viewportHeight = parseInt(viewport.height as string);
 		var widthScale = width / viewportWidth;
 		var heightScale = height / viewportHeight;
 		var scale = widthScale < heightScale ? widthScale : heightScale;
@@ -1167,14 +1229,15 @@ class Contents {
 	 * Set the direction of the text
 	 * @param {string} [dir="ltr"] "rtl" | "ltr"
 	 */
-	direction(dir) {
+	direction(dir: string): void {
 		if (this.documentElement) {
 			this.documentElement.style["direction"] = dir;
 		}
 	}
 
-	mapPage(cfiBase, layout, start, end, dev) {
-		var mapping = new Mapping(layout, dev);
+	mapPage(cfiBase: string, layout: MappingLayout, start: number, end: number, dev?: boolean): EpubCFIPair | undefined {
+		// TODO(types): `dev` is passed in Mapping's `direction` position
+		var mapping = new Mapping(layout, dev as unknown as string);
 
 		return mapping.page(this, cfiBase, start, end);
 	}
@@ -1183,7 +1246,7 @@ class Contents {
 	 * Emit event when link in content is clicked
 	 * @private
 	 */
-	linksHandler() {
+	linksHandler(): void {
 		replaceLinks(this.content, (href) => {
 			this.emit(EVENTS.CONTENTS.LINK_CLICKED, href);
 		});
@@ -1193,14 +1256,14 @@ class Contents {
 	 * Set the writingMode of the text
 	 * @param {string} [mode="horizontal-tb"] "horizontal-tb" | "vertical-rl" | "vertical-lr"
 	 */
-	writingMode(mode) {
+	writingMode(mode?: string): string {
 		let WRITING_MODE = prefixed("writing-mode");
 
 		if (mode && this.documentElement) {
-			this.documentElement.style[WRITING_MODE] = mode;
+			this.documentElement.style[WRITING_MODE as "writingMode"] = mode;
 		}
 
-		return this.window.getComputedStyle(this.documentElement)[WRITING_MODE] || '';
+		return this.window.getComputedStyle(this.documentElement)[WRITING_MODE as "writingMode"] || '';
 	}
 
 	/**
@@ -1208,11 +1271,11 @@ class Contents {
 	 * @param {string} [style="paginated"] "scrolling" | "paginated"
 	 * @private
 	 */
-	layoutStyle(style) {
+	layoutStyle(style?: string): string {
 
 		if (style) {
 			this._layoutStyle = style;
-			navigator.epubReadingSystem.layoutStyle = this._layoutStyle;
+			(navigator as EpubNavigator).epubReadingSystem!.layoutStyle = this._layoutStyle;
 		}
 
 		return this._layoutStyle || "paginated";
@@ -1224,12 +1287,12 @@ class Contents {
 	 * @param {string} version
 	 * @private
 	 */
-	epubReadingSystem(name, version) {
-		navigator.epubReadingSystem = {
+	epubReadingSystem(name: string, version: string): EpubReadingSystem {
+		(navigator as EpubNavigator).epubReadingSystem = {
 			name: name,
 			version: version,
 			layoutStyle: this.layoutStyle(),
-			hasFeature: function (feature) {
+			hasFeature: function (feature: string) {
 				switch (feature) {
 					case "dom-manipulation":
 						return true;
@@ -1248,10 +1311,10 @@ class Contents {
 				}
 			}
 		};
-		return navigator.epubReadingSystem;
+		return (navigator as EpubNavigator).epubReadingSystem!;
 	}
 
-	destroy() {
+	destroy(): void {
 		// this.document.removeEventListener('transitionend', this._resizeCheck);
 
 		this.removeListeners();

@@ -1,4 +1,4 @@
-import ePub, { Book } from '../';
+import ePub, { Book } from '../../types';
 
 function testEpub() {
   const epub = ePub("https://s3.amazonaws.com/moby-dick/moby-dick.epub");

@@ -1,14 +1,14 @@
 // Detect RTL scroll type
 // Based on https://github.com/othree/jquery.rtl-scroll-type/blob/master/src/jquery.rtl-scroll.js
-export default function scrollType() {
-	var type = "reverse";
+export default function scrollType(): "reverse" | "default" | "negative" {
+	var type: "reverse" | "default" | "negative" = "reverse";
 	var definer = createDefiner();
 	document.body.appendChild(definer);
 
 	if (definer.scrollLeft > 0) {
 		type = "default";
 	} else {
-		if (typeof Element !== 'undefined' && Element.prototype.scrollIntoView) {
+		if (typeof Element !== 'undefined' && (Element.prototype.scrollIntoView as unknown)) {
 			definer.children[0].children[1].scrollIntoView();
 			if (definer.scrollLeft < 0) {
 				type = "negative";
@@ -25,7 +25,7 @@ export default function scrollType() {
 	return type;
 }
 
-export function createDefiner() {
+export function createDefiner(): HTMLDivElement {
 	var definer = document.createElement('div');
 	definer.dir="rtl";
 

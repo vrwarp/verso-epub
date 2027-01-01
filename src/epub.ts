@@ -1,4 +1,5 @@
 import Book from "./book";
+import type { BookOptions } from "./book";
 import Rendition from "./rendition";
 import CFI from "./epubcfi";
 import Contents from "./contents";
@@ -9,6 +10,9 @@ import IframeView from "./managers/views/iframe";
 import DefaultViewManager from "./managers/default";
 import ContinuousViewManager from "./managers/continuous";
 
+// Node global, only present under Node or a bundler shim
+declare const global: { EPUBJS_VERSION?: string };
+
 /**
  * Creates a new Book
  * @param {string|ArrayBuffer} url URL, Path or ArrayBuffer
@@ -16,8 +20,10 @@ import ContinuousViewManager from "./managers/continuous";
  * @returns {Book} a new Book object
  * @example ePub("/path/to/book.epub", {})
  */
-function ePub(url, options) {
-	return new Book(url, options);
+function ePub(url: string | ArrayBuffer, options?: BookOptions): Book;
+function ePub(options?: BookOptions): Book;
+function ePub(url?: unknown, options?: BookOptions) {
+	return new Book(url as string, options);
 }
 
 ePub.VERSION = EPUBJS_VERSION;

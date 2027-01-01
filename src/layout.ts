@@ -1,6 +1,33 @@
 import { extend } from "./utils/core";
 import { EVENTS } from "./utils/constants";
 import EventEmitter from "event-emitter";
+import type { EventEmitterMethods } from "./utils/types";
+import type Contents from "./contents";
+
+export interface LayoutSettings {
+	layout?: string;
+	spread?: string | boolean;
+	minSpreadWidth?: number;
+	evenSpreads?: boolean;
+	flow?: string;
+	direction?: string;
+}
+
+export interface LayoutProps {
+	name: string;
+	spread: boolean;
+	flow: string;
+	width: number;
+	height: number;
+	spreadWidth: number;
+	pageWidth?: number;
+	delta: number;
+	columnWidth: number;
+	gap: number;
+	divisor: number;
+}
+
+interface Layout extends EventEmitterMethods {}
 
 /**
  * Figures out the CSS values to apply for a layout
@@ -12,7 +39,23 @@ import EventEmitter from "event-emitter";
  * @param {boolean} [settings.evenSpreads=false]
  */
 class Layout {
-	constructor(settings) {
+	declare settings: LayoutSettings;
+	declare name: string;
+	declare _spread: boolean;
+	declare _minSpreadWidth: number;
+	declare _evenSpreads: boolean;
+	declare _flow: string;
+	declare width: number;
+	declare height: number;
+	declare spreadWidth: number;
+	declare pageWidth: number;
+	declare delta: number;
+	declare columnWidth: number;
+	declare gap: number;
+	declare divisor: number;
+	declare props: LayoutProps;
+
+	constructor(settings: LayoutSettings) {
 		this.settings = settings;
 		this.name = settings.layout || "reflowable";
 		this._spread = (settings.spread === "none") ? false : true;
@@ -57,7 +100,7 @@ class Layout {
 	 * @param  {string} flow paginated | scrolled
 	 * @return {string} simplified flow
 	 */
-	flow(flow) {
+	flow(flow?: string): string {
 		if (typeof(flow) != "undefined") {
 			if (flow === "scrolled" ||
 					flow === "scrolled-continuous" ||
@@ -79,7 +122,7 @@ class Layout {
 	 * @param  {number} min integer in pixels
 	 * @return {boolean} spread true | false
 	 */
-	spread(spread, min) {
+	spread(spread?: string | boolean, min?: number): boolean {
 
 		if (spread) {
 			this._spread = (spread === "none") ? false : true;
@@ -87,8 +130,8 @@ class Layout {
 			this.update({spread: this._spread});
 		}
 
-		if (min >= 0) {
-			this._minSpreadWidth = min;
+		if (min! >= 0) {
+			this._minSpreadWidth = min!;
 		}
 
 		return this._spread;
@@ -100,7 +143,7 @@ class Layout {
 	 * @param  {number} _height height of the rendering
 	 * @param  {number} _gap    width of the gap between columns
 	 */
-	calculate(_width, _height, _gap){
+	calculate(_width: number, _height: number, _gap?: number): void {
 
 		var divisor = 1;
 		var gap = _gap || 0;
@@ -112,10 +155,10 @@ class Layout {
 
 		var section = Math.floor(width / 12);
 
-		var columnWidth;
-		var spreadWidth;
-		var pageWidth;
-		var delta;
+		var columnWidth: number;
+		var spreadWidth: number;
+		var pageWidth: number;
+		var delta: number;
 
 		if (this._spread && width >= this._minSpreadWidth) {
 			divisor = 2;
@@ -123,7 +166,7 @@ class Layout {
 			divisor = 1;
 		}
 
-		if (this.name === "reflowable" && this._flow === "paginated" && !(_gap >= 0)) {
+		if (this.name === "reflowable" && this._flow === "paginated" && !(_gap! >= 0)) {
 			gap = ((section % 2 === 0) ? section : section - 1);
 		}
 
@@ -189,8 +232,8 @@ class Layout {
 	 * @param  {Contents} contents
 	 * @return {Promise}
 	 */
-	format(contents, section, axis){
-		var formating;
+	format(contents: Contents, section?: { properties: string[] }, axis?: string): void {
+		var formating: void;
 
 		if (this.name === "pre-paginated") {
 			formating = contents.fit(this.columnWidth, this.height, section);
@@ -211,9 +254,9 @@ class Layout {
 	 * @param  {number} pageLength
 	 * @return {{spreads: Number, pages: Number}}
 	 */
-	count(totalLength, pageLength) {
+	count(totalLength: number, pageLength?: number): { spreads: number; pages: number } {
 
-		let spreads, pages;
+		let spreads: number, pages: number;
 
 		if (this.name === "pre-paginated") {
 			spreads = 1;
@@ -240,11 +283,11 @@ class Layout {
 	 * @private
 	 * @param  {object} props
 	 */
-	update(props) {
+	update(props: Partial<LayoutProps>): void {
 		// Remove props that haven't changed
 		Object.keys(props).forEach((propName) => {
-			if (this.props[propName] === props[propName]) {
-				delete props[propName];
+			if (this.props[propName as keyof LayoutProps] === props[propName as keyof LayoutProps]) {
+				delete props[propName as keyof LayoutProps];
 			}
 		});
 

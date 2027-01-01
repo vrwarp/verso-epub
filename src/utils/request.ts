@@ -1,11 +1,16 @@
 import {defer, isXml, parse} from "./core";
 import Path from "./path";
 
-function request(url, type, withCredentials, headers) {
+export type RequestHeaders = Record<string, string>;
+
+/** Signature of `request`, and of user supplied replacements for it. */
+export type RequestMethod = typeof request;
+
+function request<T = unknown>(url: string, type?: string | null, withCredentials?: boolean, headers?: RequestHeaders): Promise<T> {
 	var supportsURL = (typeof window != "undefined") ? window.URL : false; // TODO: fallback for url if window isn't defined
 	var BLOB_RESPONSE = supportsURL ? "blob" : "arraybuffer";
 
-	var deferred = new defer();
+	var deferred = new defer<T>();
 
 	var xhr = new XMLHttpRequest();
 
@@ -13,7 +18,7 @@ function request(url, type, withCredentials, headers) {
 	//   https://github.com/mozilla/pdf.js/blob/master/web/compatibility.js
 	var xhrPrototype = XMLHttpRequest.prototype;
 
-	var header;
+	var header: string;
 
 	if (!("overrideMimeType" in xhrPrototype)) {
 		// IE10 might have response, but not overrideMimeType
@@ -32,7 +37,7 @@ function request(url, type, withCredentials, headers) {
 	xhr.open("GET", url, true);
 
 	for(header in headers) {
-		xhr.setRequestHeader(header, headers[header]);
+		xhr.setRequestHeader(header, headers![header]);
 	}
 
 	if(type == "json") {
@@ -45,11 +50,11 @@ function request(url, type, withCredentials, headers) {
 	}
 
 	if(type == "blob"){
-		xhr.responseType = BLOB_RESPONSE;
+		xhr.responseType = BLOB_RESPONSE as XMLHttpRequestResponseType;
 	}
 
 
-	if(isXml(type)) {
+	if(isXml(type!)) {
 		// xhr.responseType = "document";
 		xhr.overrideMimeType("text/xml"); // for OPF parsing
 	}
@@ -68,20 +73,20 @@ function request(url, type, withCredentials, headers) {
 
 	xhr.send();
 
-	function err(e) {
+	function err(e: ProgressEvent) {
 		deferred.reject(e);
 	}
 
-	function handler() {
+	function handler(this: XMLHttpRequest) {
 		if (this.readyState === XMLHttpRequest.DONE) {
-			var responseXML = false;
+			var responseXML: Document | null | false = false;
 
 			if(this.responseType === "" || this.responseType === "document") {
 				responseXML = this.responseXML;
 			}
 
 			if (this.status === 200 || this.status === 0 || responseXML) { //-- Firefox is reporting 0 for blob urls
-				var r;
+				var r: unknown;
 
 				if (!this.response && !responseXML) {
 					deferred.reject({
@@ -104,7 +109,7 @@ function request(url, type, withCredentials, headers) {
 				if(responseXML){
 					r = this.responseXML;
 				} else
-				if(isXml(type)){
+				if(isXml(type!)){
 					// xhr.overrideMimeType("text/xml"); // for OPF parsing
 					// If this.responseXML wasn't set, try to parse using a DOMParser from text
 					r = parse(this.response, "text/xml");
@@ -131,7 +136,7 @@ function request(url, type, withCredentials, headers) {
 					r = this.response;
 				}
 
-				deferred.resolve(r);
+				deferred.resolve(r as T);
 			} else {
 
 				deferred.reject({

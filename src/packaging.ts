@@ -1,4 +1,66 @@
 import {qs, qsa, qsp, indexOfElementNode} from "./utils/core";
+import type { SpineItem } from "./section";
+import type { NavItemJson } from "./navigation";
+
+export interface PackagingMetadataObject {
+	title: string;
+	creator: string;
+	description: string;
+	pubdate: string;
+	publisher: string;
+	identifier: string;
+	language: string;
+	rights: string;
+	modified_date: string;
+	layout: string;
+	orientation: string;
+	flow: string;
+	viewport: string;
+	media_active_class: string;
+	spread: string;
+	direction: string | null;
+}
+
+export interface PackagingSpineItem {
+	id?: string | null;
+	idref: string;
+	linear: string;
+	properties: string[];
+	index: number;
+}
+
+export interface PackagingManifestItem {
+	href: string;
+	type: string;
+	overlay: string;
+	properties: string[];
+	/** Only present for JSON manifests */
+	rel?: string[];
+}
+
+export interface PackagingManifestObject {
+	[key: string]: PackagingManifestItem;
+}
+
+export interface PackagingObject {
+	metadata: PackagingMetadataObject;
+	spine: PackagingSpineItem[];
+	manifest: PackagingManifestObject;
+	navPath: string | false;
+	ncxPath: string | false;
+	coverPath: string | false;
+	spineNodeIndex: number;
+	toc?: NavItemJson[];
+}
+
+/** Shape of a JSON (Readium web publication style) manifest */
+export interface PackagingJson {
+	metadata: PackagingMetadataObject;
+	readingOrder?: SpineItem[];
+	spine?: SpineItem[];
+	resources: PackagingManifestItem[];
+	toc: NavItemJson[];
+}
 
 /**
  * Open Packaging Format Parser
@@ -6,14 +68,26 @@ import {qs, qsa, qsp, indexOfElementNode} from "./utils/core";
  * @param {document} packageDocument OPF XML
  */
 class Packaging {
-	constructor(packageDocument) {
+	declare manifest: PackagingManifestObject;
+	declare navPath: string | false;
+	declare ncxPath: string | false;
+	declare coverPath: string | false;
+	declare spineNodeIndex: number;
+	declare spine: PackagingSpineItem[];
+	declare metadata: PackagingMetadataObject;
+	declare uniqueIdentifier?: string;
+	declare toc?: NavItemJson[];
+	/** Never set by this class; read by Book for JSON manifests */
+	declare pageList?: Document;
+
+	constructor(packageDocument?: Document) {
 		this.manifest = {};
 		this.navPath = '';
 		this.ncxPath = '';
 		this.coverPath = '';
 		this.spineNodeIndex = 0;
 		this.spine = [];
-		this.metadata = {};
+		this.metadata = {} as PackagingMetadataObject;
 
 		if (packageDocument) {
 			this.parse(packageDocument);
@@ -25,7 +99,7 @@ class Packaging {
 	 * @param  {document} packageDocument OPF XML
 	 * @return {object} parsed package parts
 	 */
-	parse(packageDocument){
+	parse(packageDocument: Document): PackagingObject {
 		var metadataNode, manifestNode, spineNode;
 
 		if(!packageDocument) {
@@ -78,8 +152,8 @@ class Packaging {
 	 * @param  {node} xml
 	 * @return {object} metadata
 	 */
-	parseMetadata(xml){
-		var metadata = {};
+	parseMetadata(xml: Element): PackagingMetadataObject {
+		var metadata = {} as PackagingMetadataObject;
 
 		metadata.title = this.getElementText(xml, "title");
 		metadata.creator = this.getElementText(xml, "creator");
@@ -112,8 +186,8 @@ class Packaging {
 	 * @param  {node} manifestXml
 	 * @return {object} manifest
 	 */
-	parseManifest(manifestXml){
-		var manifest = {};
+	parseManifest(manifestXml: Element): PackagingManifestObject {
+		var manifest: PackagingManifestObject = {};
 
 		//-- Turn items into an array
 		// var selected = manifestXml.querySelectorAll("item");
@@ -121,8 +195,8 @@ class Packaging {
 		var items = Array.prototype.slice.call(selected);
 
 		//-- Create an object with the id as key
-		items.forEach(function(item){
-			var id = item.getAttribute("id"),
+		items.forEach(function(item: Element){
+			var id = item.getAttribute("id")!,
 					href = item.getAttribute("href") || "",
 					type = item.getAttribute("media-type") || "",
 					overlay = item.getAttribute("media-overlay") || "",
@@ -149,8 +223,8 @@ class Packaging {
 	 * @param  {Packaging.manifest} manifest
 	 * @return {object} spine
 	 */
-	parseSpine(spineXml, manifest){
-		var spine = [];
+	parseSpine(spineXml: Element, manifest?: PackagingManifestObject): PackagingSpineItem[] {
+		var spine: PackagingSpineItem[] = [];
 
 		var selected = qsa(spineXml, "itemref");
 		var items = Array.prototype.slice.call(selected);
@@ -158,8 +232,8 @@ class Packaging {
 		// var epubcfi = new EpubCFI();
 
 		//-- Add to array to maintain ordering and cross reference with manifest
-		items.forEach(function(item, index){
-			var idref = item.getAttribute("idref");
+		items.forEach(function(item: Element, index: number){
+			var idref = item.getAttribute("idref")!;
 			// var cfiBase = epubcfi.generateChapterComponent(spineNodeIndex, index, Id);
 			var props = item.getAttribute("properties") || "";
 			var propArray = props.length ? props.split(" ") : [];
@@ -188,7 +262,7 @@ class Packaging {
 	 * @param  {node} packageXml
 	 * @return {string} Unique Identifier text
 	 */
-	findUniqueIdentifier(packageXml){
+	findUniqueIdentifier(packageXml: Document): string {
 		var uniqueIdentifierId = packageXml.documentElement.getAttribute("unique-identifier");
 		if (! uniqueIdentifierId) {
 			return "";
@@ -199,7 +273,7 @@ class Packaging {
 		}
 
 		if (identifier.localName === "identifier" && identifier.namespaceURI === "http://purl.org/dc/elements/1.1/") {
-			return identifier.childNodes.length > 0 ? identifier.childNodes[0].nodeValue.trim() : "";
+			return identifier.childNodes.length > 0 ? identifier.childNodes[0].nodeValue!.trim() : "";
 		}
 
 		return "";
@@ -211,12 +285,12 @@ class Packaging {
 	 * @param {element} manifestNode
 	 * @return {string}
 	 */
-	findNavPath(manifestNode){
+	findNavPath(manifestNode: Element): string | false {
 		// Find item with property "nav"
 		// Should catch nav regardless of order
 		// var node = manifestNode.querySelector("item[properties$='nav'], item[properties^='nav '], item[properties*=' nav ']");
 		var node = qsp(manifestNode, "item", {"properties":"nav"});
-		return node ? node.getAttribute("href") : false;
+		return node ? node.getAttribute("href")! : false;
 	}
 
 	/**
@@ -227,7 +301,7 @@ class Packaging {
 	 * @param {element} spineNode
 	 * @return {string}
 	 */
-	findNcxPath(manifestNode, spineNode){
+	findNcxPath(manifestNode: Element, spineNode: Element): string | false {
 		// var node = manifestNode.querySelector("item[media-type='application/x-dtbncx+xml']");
 		var node = qsp(manifestNode, "item", {"media-type":"application/x-dtbncx+xml"});
 		var tocId;
@@ -243,7 +317,7 @@ class Packaging {
 			}
 		}
 
-		return node ? node.getAttribute("href") : false;
+		return node ? node.getAttribute("href")! : false;
 	}
 
 	/**
@@ -254,14 +328,14 @@ class Packaging {
 	 * @param  {node} packageXml
 	 * @return {string} href
 	 */
-	findCoverPath(packageXml){
-		var pkg = qs(packageXml, "package");
+	findCoverPath(packageXml: Document): string | false {
+		var pkg = qs(packageXml, "package")!;
 		var epubVersion = pkg.getAttribute("version");
 		
 		// Try parsing cover with epub 3.
 		// var node = packageXml.querySelector("item[properties='cover-image']");
 		var node = qsp(packageXml, "item", {"properties":"cover-image"});
-		if (node) return node.getAttribute("href");
+		if (node) return node.getAttribute("href")!;
 		
 		// Fallback to epub 2.
 		var metaCover = qsp(packageXml, "meta", {"name":"cover"});
@@ -269,8 +343,8 @@ class Packaging {
 		if (metaCover) {
 			var coverId = metaCover.getAttribute("content");
 			// var cover = packageXml.querySelector("item[id='" + coverId + "']");
-			var cover = packageXml.getElementById(coverId);
-			return cover ? cover.getAttribute("href") : "";
+			var cover = packageXml.getElementById(coverId!);
+			return cover ? cover.getAttribute("href")! : "";
 		}
 		else {
 			return false;
@@ -284,7 +358,7 @@ class Packaging {
 	 * @param  {string} tag
 	 * @return {string} text
 	 */
-	getElementText(xml, tag){
+	getElementText(xml: Element, tag: string): string {
 		var found = xml.getElementsByTagNameNS("http://purl.org/dc/elements/1.1/", tag);
 		var el;
 
@@ -293,7 +367,7 @@ class Packaging {
 		el = found[0];
 
 		if(el.childNodes.length){
-			return el.childNodes[0].nodeValue;
+			return el.childNodes[0].nodeValue!;
 		}
 
 		return "";
@@ -307,11 +381,11 @@ class Packaging {
 	 * @param  {string} property
 	 * @return {string} text
 	 */
-	getPropertyText(xml, property){
+	getPropertyText(xml: Element, property: string): string {
 		var el = qsp(xml, "meta", {"property":property});
 
 		if(el && el.childNodes.length){
-			return el.childNodes[0].nodeValue;
+			return el.childNodes[0].nodeValue!;
 		}
 
 		return "";
@@ -322,17 +396,17 @@ class Packaging {
 	 * @param  {document} packageDocument OPF XML
 	 * @return {object} parsed package parts
 	 */
-	load(json) {
+	load(json: PackagingJson): PackagingObject {
 		this.metadata = json.metadata;
 
-		let spine = json.readingOrder || json.spine;
-		this.spine = spine.map((item, index) =>{
+		let spine = (json.readingOrder || json.spine)!;
+		this.spine = spine.map((item: PackagingSpineItem, index: number) =>{
 			item.index = index;
 			item.linear = item.linear || "yes";
 			return item;
 		});
 
-		json.resources.forEach((item, index) => {
+		json.resources.forEach((item: PackagingManifestItem, index: number) => {
 			this.manifest[index] = item;
 
 			if (item.rel && item.rel[0] === "cover") {
@@ -342,8 +416,8 @@ class Packaging {
 
 		this.spineNodeIndex = 0;
 
-		this.toc = json.toc.map((item, index) =>{
-			item.label = item.title;
+		this.toc = json.toc.map((item: NavItemJson, index: number) =>{
+			item.label = item.title!;
 			return item;
 		});
 
@@ -360,13 +434,13 @@ class Packaging {
 	}
 
 	destroy() {
-		this.manifest = undefined;
-		this.navPath = undefined;
-		this.ncxPath = undefined;
-		this.coverPath = undefined;
-		this.spineNodeIndex = undefined;
-		this.spine = undefined;
-		this.metadata = undefined;
+		this.manifest = undefined!;
+		this.navPath = undefined!;
+		this.ncxPath = undefined!;
+		this.coverPath = undefined!;
+		this.spineNodeIndex = undefined!;
+		this.spine = undefined!;
+		this.metadata = undefined!;
 	}
 }
 

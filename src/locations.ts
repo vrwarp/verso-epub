@@ -3,6 +3,23 @@ import Queue from "./utils/queue";
 import EpubCFI from "./epubcfi";
 import { EVENTS } from "./utils/constants";
 import EventEmitter from "event-emitter";
+import type { EventEmitterMethods } from "./utils/types";
+import type { Defer } from "./utils/core";
+import type Spine from "./spine";
+import type Section from "./section";
+import type { SectionRequest } from "./section";
+
+export interface WordLocation {
+	cfi: string;
+	wordCount: number;
+}
+
+interface LocationRange {
+	startContainer: Node | undefined;
+	startOffset: number | undefined;
+	endContainer: Node | undefined;
+	endOffset: number | undefined;
+}
 
 /**
  * Find Locations for a Book
@@ -10,8 +27,24 @@ import EventEmitter from "event-emitter";
  * @param {request} request
  * @param {number} [pause=100]
  */
+interface Locations extends EventEmitterMethods {}
+
 class Locations {
-	constructor(spine, request, pause) {
+	declare spine: Spine;
+	declare request: SectionRequest;
+	declare pause: number;
+	declare q: Queue;
+	declare epubcfi: EpubCFI;
+	declare _locations: string[];
+	declare _locationsWords: WordLocation[];
+	declare total: number;
+	declare break: number;
+	declare _current: number;
+	declare _wordCounter: number;
+	declare _currentCfi: string;
+	declare processingTimeout: number | undefined;
+
+	constructor(spine: Spine, request: SectionRequest, pause?: number) {
 		this.spine = spine;
 		this.request = request;
 		this.pause = pause || 100;
@@ -39,7 +72,7 @@ class Locations {
 	 * @param  {int} chars how many chars to split on
 	 * @return {Promise<Array<string>>} locations
 	 */
-	generate(chars) {
+	generate(chars?: number): Promise<string[]> {
 
 		if (chars) {
 			this.break = chars;
@@ -47,13 +80,13 @@ class Locations {
 
 		this.q.pause();
 
-		this.spine.each(function(section) {
+		this.spine.each(function(this: Locations, section: Section) {
 			if (section.linear) {
 				this.q.enqueue(this.process.bind(this), section);
 			}
 		}.bind(this));
 
-		return this.q.run().then(function() {
+		return this.q.run().then(function(this: Locations) {
 			this.total = this._locations.length - 1;
 
 			if (this._currentCfi) {
@@ -66,7 +99,7 @@ class Locations {
 
 	}
 
-	createRange () {
+	createRange (): LocationRange {
 		return {
 			startContainer: undefined,
 			startOffset: undefined,
@@ -75,36 +108,36 @@ class Locations {
 		};
 	}
 
-	process(section) {
+	process(section: Section): Promise<string[]> {
 
 		return section.load(this.request)
-			.then(function(contents) {
-				var completed = new defer();
+			.then(function(this: Locations, contents: Element) {
+				var completed: Defer<string[]> = new defer<string[]>();
 				var locations = this.parse(contents, section.cfiBase);
 				this._locations = this._locations.concat(locations);
 
 				section.unload();
 
-				this.processingTimeout = setTimeout(() => completed.resolve(locations), this.pause);
+				this.processingTimeout = setTimeout(() => completed.resolve(locations), this.pause) as unknown as number;
 				return completed.promise;
 			}.bind(this));
 
 	}
 
-	parse(contents, cfiBase, chars) {
-		var locations = [];
-		var range;
+	parse(contents: Element, cfiBase: string, chars?: number): string[] {
+		var locations: string[] = [];
+		var range: LocationRange | undefined;
 		var doc = contents.ownerDocument;
-		var body = qs(doc, "body");
+		var body = qs(doc, "body")!;
 		var counter = 0;
-		var prev;
+		var prev: Text | undefined;
 		var _break = chars || this.break;
-		var parser = function(node) {
+		var parser = function(this: Locations, node: Text) {
 			var len = node.length;
 			var dist;
 			var pos = 0;
 
-			if (node.textContent.trim().length === 0) {
+			if (node.textContent!.trim().length === 0) {
 				return false; // continue
 			}
 
@@ -150,10 +183,10 @@ class Locations {
 					pos += dist;
 
 					// End the previous range
-					range.endContainer = node;
-					range.endOffset = pos;
+					range!.endContainer = node;
+					range!.endOffset = pos;
 					// cfi = section.cfiFromRange(range);
-					let cfi = new EpubCFI(range, cfiBase).toString();
+					let cfi = new EpubCFI(range as unknown as Range, cfiBase).toString();
 					locations.push(cfi);
 					counter = 0;
 				}
@@ -167,7 +200,7 @@ class Locations {
 		if (range && range.startContainer && prev) {
 			range.endContainer = prev;
 			range.endOffset = prev.length;
-			let cfi = new EpubCFI(range, cfiBase).toString();
+			let cfi = new EpubCFI(range as unknown as Range, cfiBase).toString();
 			locations.push(cfi);
 			counter = 0;
 		}
@@ -183,13 +216,13 @@ class Locations {
 	 * @param  {int} count result count
 	 * @return {object} locations
 	 */
-	generateFromWords(startCfi, wordCount, count) {
+	generateFromWords(startCfi: string | undefined, wordCount: number, count?: number): Promise<WordLocation[]> {
 		var start = startCfi ? new EpubCFI(startCfi) : undefined;
 		this.q.pause();
 		this._locationsWords = [];
 		this._wordCounter = 0;
 
-		this.spine.each(function(section) {
+		this.spine.each(function(this: Locations, section: Section) {
 			if (section.linear) {
 				if (start) {
 					if (section.index >= start.spinePos) {
@@ -201,7 +234,7 @@ class Locations {
 			}
 		}.bind(this));
 
-		return this.q.run().then(function() {
+		return this.q.run().then(function(this: Locations) {
 			if (this._currentCfi) {
 				this.currentLocation = this._currentCfi;
 			}
@@ -211,46 +244,46 @@ class Locations {
 
 	}
 
-	processWords(section, wordCount, startCfi, count) {
+	processWords(section: Section, wordCount: number, startCfi?: EpubCFI, count?: number): Promise<WordLocation[] | void> {
 		if (count && this._locationsWords.length >= count) {
 			return Promise.resolve();
 		}
 
 		return section.load(this.request)
-			.then(function(contents) {
-				var completed = new defer();
+			.then(function(this: Locations, contents: Element) {
+				var completed: Defer<WordLocation[]> = new defer<WordLocation[]>();
 				var locations = this.parseWords(contents, section, wordCount, startCfi);
-				var remainingCount = count - this._locationsWords.length;
-				this._locationsWords = this._locationsWords.concat(locations.length >= count ? locations.slice(0, remainingCount) : locations);
+				var remainingCount = count! - this._locationsWords.length;
+				this._locationsWords = this._locationsWords.concat(locations.length >= count! ? locations.slice(0, remainingCount) : locations);
 
 				section.unload();
 
-				this.processingTimeout = setTimeout(() => completed.resolve(locations), this.pause);
+				this.processingTimeout = setTimeout(() => completed.resolve(locations), this.pause) as unknown as number;
 				return completed.promise;
 			}.bind(this));
 	}
 
 	//http://stackoverflow.com/questions/18679576/counting-words-in-string
-	countWords(s) {
+	countWords(s: string): number {
 		s = s.replace(/(^\s*)|(\s*$)/gi, "");//exclude  start and end white-space
 		s = s.replace(/[ ]{2,}/gi, " ");//2 or more space to 1
 		s = s.replace(/\n /, "\n"); // exclude newline with a start spacing
 		return s.split(" ").length;
 	}
 
-	parseWords(contents, section, wordCount, startCfi) {
+	parseWords(contents: Element, section: Section, wordCount: number, startCfi?: EpubCFI): WordLocation[] {
 		var cfiBase = section.cfiBase;
-		var locations = [];
+		var locations: WordLocation[] = [];
 		var doc = contents.ownerDocument;
-		var body = qs(doc, "body");
-		var prev;
+		var body = qs(doc, "body")!;
+		var prev: Node | undefined;
 		var _break = wordCount;
 		var foundStartNode = startCfi ? startCfi.spinePos !== section.index : true;
-		var startNode;
+		var startNode: Node | null | undefined;
 		if (startCfi && section.index === startCfi.spinePos) {
-			startNode = startCfi.findNode(startCfi.range ? startCfi.path.steps.concat(startCfi.start.steps) : startCfi.path.steps, contents.ownerDocument);
+			startNode = startCfi.findNode(startCfi.range ? startCfi.path.steps.concat(startCfi.start!.steps) : startCfi.path.steps, contents.ownerDocument);
 		}
-		var parser = function(node) {
+		var parser = function(this: Locations, node: Node) {
 			if (!foundStartNode) {
 				if (node === startNode) {
 					foundStartNode = true;
@@ -258,12 +291,12 @@ class Locations {
 					return false;
 				}
 			}
-			if (node.textContent.length < 10) {
-				if (node.textContent.trim().length === 0) {
+			if (node.textContent!.length < 10) {
+				if (node.textContent!.trim().length === 0) {
 					return false;
 				}
 			}
-			var len  = this.countWords(node.textContent);
+			var len  = this.countWords(node.textContent!);
 			var dist;
 			var pos = 0;
 
@@ -313,7 +346,7 @@ class Locations {
 	 * @param {EpubCFI} cfi
 	 * @return {number}
 	 */
-	locationFromCfi(cfi){
+	locationFromCfi(cfi: string | EpubCFI): number {
 		let loc;
 		if (EpubCFI.prototype.isCfiString(cfi)) {
 			cfi = new EpubCFI(cfi);
@@ -323,7 +356,7 @@ class Locations {
 			return -1;
 		}
 
-		loc = locationOf(cfi, this._locations, this.epubcfi.compare);
+		loc = locationOf(cfi as string, this._locations, this.epubcfi.compare);
 
 		if (loc > this.total) {
 			return this.total;
@@ -337,7 +370,7 @@ class Locations {
 	 * @param {EpubCFI} cfi
 	 * @return {number}
 	 */
-	percentageFromCfi(cfi) {
+	percentageFromCfi(cfi: string | EpubCFI): number | null {
 		if(this._locations.length === 0) {
 			return null;
 		}
@@ -352,7 +385,7 @@ class Locations {
 	 * @param {number} location
 	 * @return {number}
 	 */
-	percentageFromLocation(loc) {
+	percentageFromLocation(loc: number): number {
 		if (!loc || !this.total) {
 			return 0;
 		}
@@ -365,15 +398,15 @@ class Locations {
 	 * @param {number} loc
 	 * @return {EpubCFI} cfi
 	 */
-	cfiFromLocation(loc){
-		var cfi = -1;
+	cfiFromLocation(loc: number | string): string | -1 {
+		var cfi: string | -1 = -1;
 		// check that pg is an int
 		if(typeof loc != "number"){
 			loc = parseInt(loc);
 		}
 
-		if(loc >= 0 && loc < this._locations.length) {
-			cfi = this._locations[loc];
+		if((loc as number) >= 0 && (loc as number) < this._locations.length) {
+			cfi = this._locations[loc as number];
 		}
 
 		return cfi;
@@ -384,7 +417,7 @@ class Locations {
 	 * @param {number} percentage
 	 * @return {EpubCFI} cfi
 	 */
-	cfiFromPercentage(percentage){
+	cfiFromPercentage(percentage: number): string | -1 {
 		let loc;
 		if (percentage > 1) {
 			console.warn("Normalize cfiFromPercentage value to between 0 - 1");
@@ -405,9 +438,9 @@ class Locations {
 	 * Load locations from JSON
 	 * @param {json} locations
 	 */
-	load(locations){
+	load(locations: string | string[]): string[] {
 		if (typeof locations === "string") {
-			this._locations = JSON.parse(locations);
+			this._locations = JSON.parse(locations) as string[];
 		} else {
 			this._locations = locations;
 		}
@@ -419,16 +452,16 @@ class Locations {
 	 * Save locations to JSON
 	 * @return {json}
 	 */
-	save(){
+	save(): string {
 		return JSON.stringify(this._locations);
 	}
 
-	getCurrent(){
+	getCurrent(): number {
 		return this._current;
 	}
 
-	setCurrent(curr){
-		var loc;
+	setCurrent(curr: string | number): void {
+		var loc: number;
 
 		if(typeof curr == "string"){
 			this._currentCfi = curr;
@@ -457,41 +490,41 @@ class Locations {
 	/**
 	 * Get the current location
 	 */
-	get currentLocation() {
+	get currentLocation(): number {
 		return this._current;
 	}
 
 	/**
 	 * Set the current location
 	 */
-	set currentLocation(curr) {
+	set currentLocation(curr: string | number) {
 		this.setCurrent(curr);
 	}
 
 	/**
 	 * Locations length
 	 */
-	length () {
+	length (): number {
 		return this._locations.length;
 	}
 
-	destroy () {
-		this.spine = undefined;
-		this.request = undefined;
-		this.pause = undefined;
+	destroy (): void {
+		this.spine = undefined!;
+		this.request = undefined!;
+		this.pause = undefined!;
 
 		this.q.stop();
-		this.q = undefined;
-		this.epubcfi = undefined;
+		this.q = undefined!;
+		this.epubcfi = undefined!;
 
-		this._locations = undefined
-		this.total = undefined;
+		this._locations = undefined!
+		this.total = undefined!;
 
-		this.break = undefined;
-		this._current = undefined;
+		this.break = undefined!;
+		this._current = undefined!;
 
-		this.currentLocation = undefined;
-		this._currentCfi = undefined;
+		this.currentLocation = undefined!;
+		this._currentCfi = undefined!;
 		clearTimeout(this.processingTimeout);
 	}
 }

@@ -1,11 +1,40 @@
 import {qs, qsa, querySelectorByType, filterChildren, getParentByTagName} from "./utils/core";
 
+export interface NavItem {
+	id: string;
+	href: string;
+	label: string;
+	subitems: NavItem[];
+	parent?: string;
+}
+
+export interface LandmarkItem {
+	href?: string;
+	label?: string;
+	type?: string;
+}
+
+/** Navigation entry of a JSON manifest; `label` and `subitems` are filled in on load */
+export interface NavItemJson extends Omit<NavItem, "label" | "subitems"> {
+	title?: string;
+	children?: NavItemJson[];
+	label?: string;
+	subitems?: NavItem[];
+}
+
 /**
  * Navigation Parser
  * @param {document} xml navigation html / xhtml / ncx
  */
 class Navigation {
-	constructor(xml) {
+	declare toc: NavItem[];
+	declare tocByHref: Record<string, number>;
+	declare tocById: Record<string, number>;
+	declare landmarks: LandmarkItem[];
+	declare landmarksByType: Record<string, number>;
+	declare length: number;
+
+	constructor(xml?: Document | NavItemJson[]) {
 		this.toc = [];
 		this.tocByHref = {};
 		this.tocById = {};
@@ -23,23 +52,23 @@ class Navigation {
 	 * Parse out the navigation items
 	 * @param {document} xml navigation html / xhtml / ncx
 	 */
-	parse(xml) {
-		let isXml = xml.nodeType;
+	parse(xml: Document | NavItemJson[]): void {
+		let isXml = (xml as Document).nodeType;
 		let html;
 		let ncx;
 
 		if (isXml) {
-			html = qs(xml, "html");
-			ncx = qs(xml, "ncx");
+			html = qs(xml as Document, "html");
+			ncx = qs(xml as Document, "ncx");
 		}
 
 		if (!isXml) {
-			this.toc = this.load(xml);
+			this.toc = this.load(xml as NavItemJson[]);
 		} else if(html) {
-			this.toc = this.parseNav(xml);
-			this.landmarks = this.parseLandmarks(xml);
+			this.toc = this.parseNav(xml as Document);
+			this.landmarks = this.parseLandmarks(xml as Document);
 		} else if(ncx){
-			this.toc = this.parseNcx(xml);
+			this.toc = this.parseNcx(xml as Document);
 		}
 
 		this.length = 0;
@@ -52,8 +81,8 @@ class Navigation {
 	 * @private
 	 * @param  {array} toc
 	 */
-	unpack(toc) {
-		var item;
+	unpack(toc: NavItem[]): void {
+		var item: NavItem;
 
 		for (var i = 0; i < toc.length; i++) {
 			item = toc[i];
@@ -80,8 +109,10 @@ class Navigation {
 	 * @param  {string} target
 	 * @return {object} navItem
 	 */
-	get(target) {
-		var index;
+	get(): NavItem[];
+	get(target: string): NavItem | undefined;
+	get(target?: string): NavItem | NavItem[] | undefined {
+		var index: number | undefined;
 
 		if(!target) {
 			return this.toc;
@@ -103,16 +134,16 @@ class Navigation {
 	 * @param  {array} navItems
 	 * @return {object} navItem
 	 */
-	getByIndex(target, index, navItems) {
+	getByIndex(target: string, index: number | undefined, navItems: NavItem[]): NavItem | undefined {
 		if (navItems.length === 0) {
 			return;
 		}
 
-		const item = navItems[index];
+		const item = navItems[index!];
 		if (item && (target === item.id || target === item.href)) {
 			return item;
 		} else {
-			let result;
+			let result: NavItem | undefined;
 			for (let i = 0; i < navItems.length; ++i) {
 				result = this.getByIndex(target, index, navItems[i].subitems);
 				if (result) {
@@ -129,8 +160,10 @@ class Navigation {
 	 * @param  {string} type
 	 * @return {object} landmarkItem
 	 */
-	landmark(type) {
-		var index;
+	landmark(): LandmarkItem[];
+	landmark(type: string): LandmarkItem | undefined;
+	landmark(type?: string): LandmarkItem | LandmarkItem[] | undefined {
+		var index: number;
 
 		if(!type) {
 			return this.landmarks;
@@ -147,9 +180,9 @@ class Navigation {
 	 * @param  {document} navHtml
 	 * @return {array} navigation list
 	 */
-	parseNav(navHtml){
+	parseNav(navHtml: Document): NavItem[] {
 		var navElement = querySelectorByType(navHtml, "nav", "toc");
-		var list = [];
+		var list: NavItem[] = [];
 
 		if (!navElement) return list;
 
@@ -166,8 +199,8 @@ class Navigation {
 	 * @param  {string} parent id
 	 * @return {array} navigation list
 	 */
-	parseNavList(navListHtml, parent) {
-		const result = [];
+	parseNavList(navListHtml: Element, parent?: string): NavItem[] {
+		const result: NavItem[] = [];
 
 		if (!navListHtml) return result;
 		if (!navListHtml.children) return result;
@@ -189,7 +222,7 @@ class Navigation {
 	 * @param  {element} item
 	 * @return {object} navItem
 	 */
-	navItem(item, parent) {
+	navItem(item: Element, parent?: string): NavItem | undefined {
 		let id = item.getAttribute("id") || undefined;
 		let content = filterChildren(item, "a", true)
 			|| filterChildren(item, "span", true);
@@ -205,7 +238,7 @@ class Navigation {
 		}
 		let text = content.textContent || "";
 
-		let subitems = [];
+		let subitems: NavItem[] = [];
 		let nested = filterChildren(item, "ol", true);
 		if (nested) {
 			subitems = 	this.parseNavList(nested, id);
@@ -226,12 +259,12 @@ class Navigation {
 	 * @param  {document} navHtml
 	 * @return {array} landmarks list
 	 */
-	parseLandmarks(navHtml){
+	parseLandmarks(navHtml: Document): LandmarkItem[] {
 		var navElement = querySelectorByType(navHtml, "nav", "landmarks");
 		var navItems = navElement ? qsa(navElement, "li") : [];
 		var length = navItems.length;
 		var i;
-		var list = [];
+		var list: LandmarkItem[] = [];
 		var item;
 
 		if(!navItems || length === 0) return list;
@@ -240,7 +273,7 @@ class Navigation {
 			item = this.landmarkItem(navItems[i]);
 			if (item) {
 				list.push(item);
-				this.landmarksByType[item.type] = i;
+				this.landmarksByType[item.type!] = i;
 			}
 		}
 
@@ -253,7 +286,7 @@ class Navigation {
 	 * @param  {element} item
 	 * @return {object} landmarkItem
 	 */
-	landmarkItem(item){
+	landmarkItem(item: Element): LandmarkItem | undefined {
 		let content = filterChildren(item, "a", true);
 
 		if (!content) {
@@ -277,13 +310,13 @@ class Navigation {
 	 * @param  {document} navHtml
 	 * @return {array} navigation list
 	 */
-	parseNcx(tocXml){
+	parseNcx(tocXml: Document): NavItem[] {
 		var navPoints = qsa(tocXml, "navPoint");
 		var length = navPoints.length;
 		var i;
-		var toc = {};
-		var list = [];
-		var item, parent;
+		var toc: Record<string, NavItem> = {};
+		var list: NavItem[] = [];
+		var item: NavItem, parent: NavItem;
 
 		if(!navPoints || length === 0) return list;
 
@@ -307,18 +340,19 @@ class Navigation {
 	 * @param  {element} item
 	 * @return {object} ncxItem
 	 */
-	ncxItem(item){
-		var id = item.getAttribute("id") || false,
-				content = qs(item, "content"),
-				src = content.getAttribute("src"),
-				navLabel = qs(item, "navLabel"),
+	ncxItem(item: Element): NavItem {
+		// id is `false` at runtime when the navPoint has no id
+		var id = (item.getAttribute("id") || false) as string,
+				content = qs(item, "content")!,
+				src = content.getAttribute("src")!,
+				navLabel = qs(item, "navLabel")!,
 				text = navLabel.textContent ? navLabel.textContent : "",
-				subitems = [],
-				parentNode = item.parentNode,
-				parent;
+				subitems: NavItem[] = [],
+				parentNode = item.parentNode as Element | null,
+				parent: string | undefined;
 
 		if(parentNode && (parentNode.nodeName === "navPoint" || parentNode.nodeName.split(':').slice(-1)[0] === "navPoint")) {
-			parent = parentNode.getAttribute("id");
+			parent = parentNode.getAttribute("id")!;
 		}
 
 
@@ -336,11 +370,11 @@ class Navigation {
 	 * @param  {object} json the items to be loaded
 	 * @return {Array} navItems
 	 */
-	load(json) {
-		return json.map(item => {
-			item.label = item.title;
+	load(json: NavItemJson[]): NavItem[] {
+		return json.map((item: NavItemJson) => {
+			item.label = item.title!;
 			item.subitems = item.children ? this.load(item.children) : [];
-			return item;
+			return item as NavItem;
 		});
 	}
 
@@ -349,7 +383,7 @@ class Navigation {
 	 * @param  {Function} fn function to run on each item
 	 * @return {method} forEach loop
 	 */
-	forEach(fn) {
+	forEach(fn: (item: NavItem, index: number, array: NavItem[]) => void): void {
 		return this.toc.forEach(fn);
 	}
 }

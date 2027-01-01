@@ -16,6 +16,37 @@ import EpubCFI from "./epubcfi";
 import Store from "./store";
 import DisplayOptions from "./displayoptions";
 import { EPUBJS_VERSION, EVENTS } from "./utils/constants";
+import type { Defer } from "./utils/core";
+import type { EventEmitterMethods } from "./utils/types";
+import type Section from "./section";
+import type { RenditionOptions } from "./rendition";
+import type { ArchiveInput } from "./archive";
+import type { PackagingJson, PackagingManifestObject, PackagingMetadataObject } from "./packaging";
+import type { StoreRequest } from "./store";
+
+export interface BookOptions {
+	requestMethod?: StoreRequest;
+	requestCredentials?: boolean;
+	requestHeaders?: Record<string, string>;
+	encoding?: string;
+	replacements?: string;
+	canonical?: (path: string) => string;
+	openAs?: string;
+	store?: string;
+}
+
+interface BookLoading {
+	manifest: Defer<PackagingManifestObject>;
+	spine: Defer<Spine>;
+	metadata: Defer<PackagingMetadataObject>;
+	cover: Defer<string | undefined>;
+	navigation: Defer<Navigation>;
+	pageList: Defer<PageList | undefined>;
+	resources: Defer<Resources>;
+	displayOptions: Defer<DisplayOptions>;
+}
+
+type BookLoaded = { [K in keyof BookLoading]: BookLoading[K]["promise"] };
 
 const CONTAINER_PATH = "META-INF/container.xml";
 const IBOOKS_DISPLAY_OPTIONS_PATH = "META-INF/com.apple.ibooks.display-options.xml";
@@ -47,14 +78,45 @@ const INPUT_TYPE = {
  * @example new Book("/path/to/book.epub", {})
  * @example new Book({ replacements: "blobUrl" })
  */
+interface Book extends EventEmitterMethods {}
+
 class Book {
-	constructor(url, options) {
+	declare settings: BookOptions;
+	declare opening: Defer<Book>;
+	declare opened: Promise<Book>;
+	declare isOpen: boolean;
+	declare loading: BookLoading;
+	declare loaded: BookLoaded;
+	declare ready: Promise<[PackagingManifestObject, Spine, PackagingMetadataObject, string | undefined, Navigation, Resources, DisplayOptions]>;
+	declare isRendered: boolean;
+	declare request: StoreRequest;
+	declare spine: Spine;
+	declare locations: Locations;
+	declare navigation: Navigation;
+	declare pageList: PageList;
+	declare url: Url;
+	declare path: Path;
+	declare archived: boolean;
+	declare archive: Archive;
+	declare storage: Store;
+	declare resources: Resources;
+	declare rendition: Rendition;
+	declare container: Container;
+	declare packaging: Packaging;
+	/** @deprecated use packaging */
+	declare package: Packaging;
+	declare displayOptions: DisplayOptions;
+	declare cover?: string;
+
+	constructor(url?: string | ArrayBuffer | Blob, options?: BookOptions);
+	constructor(options?: BookOptions);
+	constructor(url?: string | ArrayBuffer | Blob | BookOptions, options?: BookOptions) {
 		// Allow passing just options to the Book
 		if (typeof(options) === "undefined" &&
 			  typeof(url) !== "string" &&
 		    url instanceof Blob === false &&
 		    url instanceof ArrayBuffer === false) {
-			options = url;
+			options = url as BookOptions;
 			url = undefined;
 		}
 
@@ -73,7 +135,7 @@ class Book {
 
 
 		// Promises
-		this.opening = new defer();
+		this.opening = new defer<Book>();
 		/**
 		 * @member {promise} opened returns after the book is loaded
 		 * @memberof Book
@@ -82,14 +144,14 @@ class Book {
 		this.isOpen = false;
 
 		this.loading = {
-			manifest: new defer(),
-			spine: new defer(),
-			metadata: new defer(),
-			cover: new defer(),
-			navigation: new defer(),
-			pageList: new defer(),
-			resources: new defer(),
-			displayOptions: new defer()
+			manifest: new defer<PackagingManifestObject>(),
+			spine: new defer<Spine>(),
+			metadata: new defer<PackagingMetadataObject>(),
+			cover: new defer<string | undefined>(),
+			navigation: new defer<Navigation>(),
+			pageList: new defer<PageList | undefined>(),
+			resources: new defer<Resources>(),
+			displayOptions: new defer<DisplayOptions>()
 		};
 
 		this.loaded = {
@@ -146,27 +208,27 @@ class Book {
 		 * @member {Navigation} navigation
 		 * @memberof Book
 		 */
-		this.navigation = undefined;
+		this.navigation = undefined!;
 
 		/**
 		 * @member {PageList} pagelist
 		 * @memberof Book
 		 */
-		this.pageList = undefined;
+		this.pageList = undefined!;
 
 		/**
 		 * @member {Url} url
 		 * @memberof Book
 		 * @private
 		 */
-		this.url = undefined;
+		this.url = undefined!;
 
 		/**
 		 * @member {Path} path
 		 * @memberof Book
 		 * @private
 		 */
-		this.path = undefined;
+		this.path = undefined!;
 
 		/**
 		 * @member {boolean} archived
@@ -180,49 +242,49 @@ class Book {
 		 * @memberof Book
 		 * @private
 		 */
-		this.archive = undefined;
+		this.archive = undefined!;
 
 		/**
 		 * @member {Store} storage
 		 * @memberof Book
 		 * @private
 		 */
-		this.storage = undefined;
+		this.storage = undefined!;
 
 		/**
 		 * @member {Resources} resources
 		 * @memberof Book
 		 * @private
 		 */
-		this.resources = undefined;
+		this.resources = undefined!;
 
 		/**
 		 * @member {Rendition} rendition
 		 * @memberof Book
 		 * @private
 		 */
-		this.rendition = undefined;
+		this.rendition = undefined!;
 
 		/**
 		 * @member {Container} container
 		 * @memberof Book
 		 * @private
 		 */
-		this.container = undefined;
+		this.container = undefined!;
 
 		/**
 		 * @member {Packaging} packaging
 		 * @memberof Book
 		 * @private
 		 */
-		this.packaging = undefined;
+		this.packaging = undefined!;
 
 		/**
 		 * @member {DisplayOptions} displayOptions
 		 * @memberof DisplayOptions
 		 * @private
 		 */
-		this.displayOptions = undefined;
+		this.displayOptions = undefined!;
 
 		// this.toc = undefined;
 		if (this.settings.store) {
@@ -230,7 +292,7 @@ class Book {
 		}
 
 		if(url) {
-			this.open(url, this.settings.openAs).catch((error) => {
+			this.open(url as string, this.settings.openAs).catch((error) => {
 				var err = new Error("Cannot load book at "+ url );
 				this.emit(EVENTS.BOOK.OPEN_FAILED, err);
 			});
@@ -244,8 +306,8 @@ class Book {
 	 * @returns {Promise} of when the book has been loaded
 	 * @example book.open("/path/to/book.epub")
 	 */
-	open(input, what) {
-		var opening;
+	open(input: string | ArrayBuffer | Blob, what?: string): Promise<void> {
+		var opening: Promise<void>;
 		var type = what || this.determineType(input);
 
 		if (type === INPUT_TYPE.BINARY) {
@@ -259,16 +321,16 @@ class Book {
 		} else if (type === INPUT_TYPE.EPUB) {
 			this.archived = true;
 			this.url = new Url("/", "");
-			opening = this.request(input, "binary", this.settings.requestCredentials, this.settings.requestHeaders)
-				.then(this.openEpub.bind(this));
+			opening = this.request(input as string, "binary", this.settings.requestCredentials, this.settings.requestHeaders)
+				.then(this.openEpub.bind(this) as (data: unknown) => Promise<void>);
 		} else if(type == INPUT_TYPE.OPF) {
-			this.url = new Url(input);
+			this.url = new Url(input as string);
 			opening = this.openPackaging(this.url.Path.toString());
 		} else if(type == INPUT_TYPE.MANIFEST) {
-			this.url = new Url(input);
+			this.url = new Url(input as string);
 			opening = this.openManifest(this.url.Path.toString());
 		} else {
-			this.url = new Url(input);
+			this.url = new Url(input as string);
 			opening = this.openContainer(CONTAINER_PATH)
 				.then(this.openPackaging.bind(this));
 		}
@@ -283,7 +345,7 @@ class Book {
 	 * @param  {string} [encoding]
 	 * @return {Promise}
 	 */
-	openEpub(data, encoding) {
+	openEpub(data: ArchiveInput, encoding?: string): Promise<void> {
 		return this.unarchive(data, encoding || this.settings.encoding)
 			.then(() => {
 				return this.openContainer(CONTAINER_PATH);
@@ -299,10 +361,10 @@ class Book {
 	 * @param  {string} url
 	 * @return {string} packagePath
 	 */
-	openContainer(url) {
+	openContainer(url: string): Promise<string> {
 		return this.load(url)
 			.then((xml) => {
-				this.container = new Container(xml);
+				this.container = new Container(xml as Document);
 				return this.resolve(this.container.packagePath);
 			});
 	}
@@ -313,11 +375,11 @@ class Book {
 	 * @param  {string} url
 	 * @return {Promise}
 	 */
-	openPackaging(url) {
+	openPackaging(url: string): Promise<void> {
 		this.path = new Path(url);
 		return this.load(url)
 			.then((xml) => {
-				this.packaging = new Packaging(xml);
+				this.packaging = new Packaging(xml as Document);
 				return this.unpack(this.packaging);
 			});
 	}
@@ -328,12 +390,12 @@ class Book {
 	 * @param  {string} url
 	 * @return {Promise}
 	 */
-	openManifest(url) {
+	openManifest(url: string): Promise<void> {
 		this.path = new Path(url);
 		return this.load(url)
 			.then((json) => {
 				this.packaging = new Packaging();
-				this.packaging.load(json);
+				this.packaging.load(json as PackagingJson);
 				return this.unpack(this.packaging);
 			});
 	}
@@ -343,7 +405,8 @@ class Book {
 	 * @param  {string} path path to the resource to load
 	 * @return {Promise}     returns a promise with the requested resource
 	 */
-	load(path) {
+	load(path: string, type?: string): Promise<unknown>;
+	load(path: string): Promise<unknown> {
 		var resolved = this.resolve(path);
 		if(this.archived) {
 			return this.archive.request(resolved);
@@ -358,7 +421,9 @@ class Book {
 	 * @param  {boolean} [absolute] force resolving the full URL
 	 * @return {string}          the resolved path string
 	 */
-	resolve(path, absolute) {
+	resolve(path: string, absolute?: boolean): string;
+	resolve(path: string | false | undefined, absolute?: boolean): string | undefined;
+	resolve(path: string | false | undefined, absolute?: boolean): string | undefined {
 		if (!path) {
 			return;
 		}
@@ -385,7 +450,7 @@ class Book {
 	 * @param  {string} path
 	 * @return {string} the canonical path string
 	 */
-	canonical(path) {
+	canonical(path: string): string {
 		var url = path;
 
 		if (!path) {
@@ -407,7 +472,7 @@ class Book {
 	 * @param  {string} input
 	 * @return {string}  binary | directory | epub | opf
 	 */
-	determineType(input) {
+	determineType(input: string | ArrayBuffer | Blob): string | undefined {
 		var url;
 		var path;
 		var extension;
@@ -452,13 +517,13 @@ class Book {
 	 * @private
 	 * @param {Packaging} packaging object
 	 */
-	unpack(packaging) {
+	unpack(packaging: Packaging): void {
 		this.package = packaging; //TODO: deprecated this
 
 		if (this.packaging.metadata.layout === "") {
 			// rendition:layout not set - check display options if book is pre-paginated
 			this.load(this.url.resolve(IBOOKS_DISPLAY_OPTIONS_PATH)).then((xml) => {
-				this.displayOptions = new DisplayOptions(xml);
+				this.displayOptions = new DisplayOptions(xml as Document);
 				this.loading.displayOptions.resolve(this.displayOptions);
 			}).catch((err) => {
 				this.displayOptions = new DisplayOptions();
@@ -519,13 +584,13 @@ class Book {
 	 * @private
 	 * @param {Packaging} packaging
 	 */
-	loadNavigation(packaging) {
+	loadNavigation(packaging: Packaging): Promise<Navigation> {
 		let navPath = packaging.navPath || packaging.ncxPath;
 		let toc = packaging.toc;
 
 		// From json manifest
 		if (toc) {
-			return new Promise((resolve, reject) => {
+			return new Promise<Navigation>((resolve, reject) => {
 				this.navigation = new Navigation(toc);
 
 				if (packaging.pageList) {
@@ -537,7 +602,7 @@ class Book {
 		}
 
 		if (!navPath) {
-			return new Promise((resolve, reject) => {
+			return new Promise<Navigation>((resolve, reject) => {
 				this.navigation = new Navigation();
 				this.pageList = new PageList();
 
@@ -547,8 +612,8 @@ class Book {
 
 		return this.load(navPath, "xml")
 			.then((xml) => {
-				this.navigation = new Navigation(xml);
-				this.pageList = new PageList(xml);
+				this.navigation = new Navigation(xml as Document);
+				this.pageList = new PageList(xml as Document);
 				return this.navigation;
 			});
 	}
@@ -559,7 +624,7 @@ class Book {
 	 * @param {string} target
 	 * @return {Section}
 	 */
-	section(target) {
+	section(target?: string | number): Section | null {
 		return this.spine.get(target);
 	}
 
@@ -569,7 +634,7 @@ class Book {
 	 * @param  {object} [options]
 	 * @return {Rendition}
 	 */
-	renderTo(element, options) {
+	renderTo(element: Element | string, options?: RenditionOptions): Rendition {
 		this.rendition = new Rendition(this, options);
 		this.rendition.attachTo(element);
 
@@ -580,7 +645,7 @@ class Book {
 	 * Set if request should use withCredentials
 	 * @param {boolean} credentials
 	 */
-	setRequestCredentials(credentials) {
+	setRequestCredentials(credentials: boolean): void {
 		this.settings.requestCredentials = credentials;
 	}
 
@@ -588,7 +653,7 @@ class Book {
 	 * Set headers request should use
 	 * @param {object} headers
 	 */
-	setRequestHeaders(headers) {
+	setRequestHeaders(headers: Record<string, string>): void {
 		this.settings.requestHeaders = headers;
 	}
 
@@ -599,7 +664,7 @@ class Book {
 	 * @param  {string} [encoding]
 	 * @return {Archive}
 	 */
-	unarchive(input, encoding) {
+	unarchive(input: ArchiveInput, encoding?: string) {
 		this.archive = new Archive();
 		return this.archive.open(input, encoding);
 	}
@@ -611,7 +676,7 @@ class Book {
 	 * @param  {string} [encoding]
 	 * @return {Store}
 	 */
-	store(name) {
+	store(name: string): Store {
 		// Use "blobUrl" or "base64" for replacements
 		let replacementsSetting = this.settings.replacements && this.settings.replacements !== "none";
 		// Save original url
@@ -628,12 +693,14 @@ class Book {
 				this.storage.requester = this.archive.request.bind(this.archive);
 			}
 			// Substitute hook
-			let substituteResources = (output, section) => {
+			let substituteResources = (output: string, section: Section) => {
 				section.output = this.resources.substitute(output, section.url);
 			};
 
 			// Set to use replacements
-			this.resources.settings.replacements = replacementsSetting || "blobUrl";
+			// TODO(types): replacementsSetting is a boolean when set, so a configured "base64" becomes `true`
+			// (treated like "blobUrl") instead of keeping its string value.
+			this.resources.settings.replacements = (replacementsSetting || "blobUrl") as string;
 			// Create replacement urls
 			this.resources.replacements().
 				then(() => {
@@ -663,7 +730,7 @@ class Book {
 	 * Get the cover url
 	 * @return {Promise<?string>} coverUrl
 	 */
-	coverUrl() {
+	coverUrl(): Promise<string | null> {
 		return this.loaded.cover.then(() => {
 			if (!this.cover) {
 				return null;
@@ -682,8 +749,8 @@ class Book {
 	 * @private
 	 * @return {Promise} completed loading urls
 	 */
-	replacements() {
-		this.spine.hooks.serialize.register((output, section) => {
+	replacements(): Promise<void[]> {
+		this.spine.hooks.serialize.register((output: string, section: Section) => {
 			section.output = this.resources.substitute(output, section.url);
 		});
 
@@ -698,17 +765,17 @@ class Book {
 	 * @param  {EpubCFI} cfiRange a epub cfi range
 	 * @return {Promise}
 	 */
-	getRange(cfiRange) {
+	getRange(cfiRange: string): Promise<Range | null> {
 		var cfi = new EpubCFI(cfiRange);
 		var item = this.spine.get(cfi.spinePos);
 		var _request = this.load.bind(this);
 		if (!item) {
-			return new Promise((resolve, reject) => {
+			return new Promise<never>((resolve, reject) => {
 				reject("CFI could not be found");
 			});
 		}
 		return item.load(_request).then(function (contents) {
-			var range = cfi.toRange(item.document);
+			var range = cfi.toRange(item!.document);
 			return range;
 		});
 	}
@@ -718,7 +785,7 @@ class Book {
 	 * @param  {string} [identifier] to use instead of metadata identifier
 	 * @return {string} key
 	 */
-	key(identifier) {
+	key(identifier?: string): string {
 		var ident = identifier || this.packaging.metadata.identifier || this.url.filename;
 		return `epubjs:${EPUBJS_VERSION}:${ident}`;
 	}
@@ -726,11 +793,11 @@ class Book {
 	/**
 	 * Destroy the Book and all associated objects
 	 */
-	destroy() {
-		this.opened = undefined;
-		this.loading = undefined;
-		this.loaded = undefined;
-		this.ready = undefined;
+	destroy(): void {
+		this.opened = undefined!;
+		this.loading = undefined!;
+		this.loaded = undefined!;
+		this.ready = undefined!;
 
 		this.isOpen = false;
 		this.isRendered = false;
@@ -745,18 +812,18 @@ class Book {
 		this.rendition && this.rendition.destroy();
 		this.displayOptions && this.displayOptions.destroy();
 
-		this.spine = undefined;
-		this.locations = undefined;
-		this.pageList = undefined;
-		this.archive = undefined;
-		this.resources = undefined;
-		this.container = undefined;
-		this.packaging = undefined;
-		this.rendition = undefined;
+		this.spine = undefined!;
+		this.locations = undefined!;
+		this.pageList = undefined!;
+		this.archive = undefined!;
+		this.resources = undefined!;
+		this.container = undefined!;
+		this.packaging = undefined!;
+		this.rendition = undefined!;
 
-		this.navigation = undefined;
-		this.url = undefined;
-		this.path = undefined;
+		this.navigation = undefined!;
+		this.url = undefined!;
+		this.path = undefined!;
 		this.archived = false;
 	}
 

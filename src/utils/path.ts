@@ -1,5 +1,14 @@
 import path from "path-webpack";
 
+/** Result of parsing a path string. */
+export interface ParsedPath {
+	root: string;
+	dir: string;
+	base: string;
+	ext: string;
+	name: string;
+}
+
 /**
  * Creates a Path object for parsing and manipulation of a path strings
  *
@@ -8,7 +17,14 @@ import path from "path-webpack";
  * @class
  */
 class Path {
-	constructor(pathString) {
+	declare path: string;
+	declare directory: string;
+	declare filename: string;
+	declare extension: string;
+	// TODO(types): never assigned, so splitPath() always throws
+	declare splitPathRe: RegExp;
+
+	constructor(pathString: string) {
 		var protocol;
 		var parsed;
 
@@ -37,7 +53,7 @@ class Path {
 	 * @param	{string} what
 	 * @returns {object}
 	 */
-	parse (what) {
+	parse (what: string): ParsedPath {
 		return path.parse(what);
 	}
 
@@ -45,7 +61,7 @@ class Path {
 	 * @param	{string} what
 	 * @returns {boolean}
 	 */
-	isAbsolute (what) {
+	isAbsolute (what?: string): boolean {
 		return path.isAbsolute(what || this.path);
 	}
 
@@ -54,7 +70,7 @@ class Path {
 	 * @param	{string} what
 	 * @returns {boolean}
 	 */
-	isDirectory (what) {
+	isDirectory (what: string): boolean {
 		return (what.charAt(what.length-1) === "/");
 	}
 
@@ -65,7 +81,7 @@ class Path {
 	 * @param	{string} what
 	 * @returns {string} resolved
 	 */
-	resolve (what) {
+	resolve (what: string): string {
 		return path.resolve(this.directory, what);
 	}
 
@@ -76,7 +92,7 @@ class Path {
 	 * @param	{string} what
 	 * @returns {string} relative
 	 */
-	relative (what) {
+	relative (what: string): string {
 		var isAbsolute = what && (what.indexOf("://") > -1);
 
 		if (isAbsolute) {
@@ -86,15 +102,15 @@ class Path {
 		return path.relative(this.directory, what);
 	}
 
-	splitPath(filename) {
-		return this.splitPathRe.exec(filename).slice(1);
+	splitPath(filename: string): string[] {
+		return this.splitPathRe.exec(filename)!.slice(1);
 	}
 
 	/**
 	 * Return the path string
 	 * @returns {string} path
 	 */
-	toString () {
+	toString (): string {
 		return this.path;
 	}
 }

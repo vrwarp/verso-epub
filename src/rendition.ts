@@ -9,6 +9,13 @@ import Themes from "./themes";
 import Contents from "./contents";
 import Annotations from "./annotations";
 import { EVENTS, DOM_EVENTS } from "./utils/constants";
+import type { Defer } from "./utils/core";
+import type { EventEmitterMethods } from "./utils/types";
+import type Book from "./book";
+import type Section from "./section";
+import type Views from "./managers/helpers/views";
+import type { ManagerOptions, ManagerSettings, View, ViewConstructor, ViewLocation, ViewOffset } from "./managers/types";
+import type { PackagingMetadataObject } from "./packaging";
 
 // Default Views
 import IframeView from "./managers/views/iframe";
@@ -16,6 +23,68 @@ import IframeView from "./managers/views/iframe";
 // Default View Managers
 import DefaultViewManager from "./managers/default/index";
 import ContinuousViewManager from "./managers/continuous/index";
+
+export interface RenditionOptions {
+	width?: number | string | null;
+	height?: number | string | null;
+	ignoreClass?: string;
+	manager?: string | Function | object;
+	view?: string | Function | object;
+	flow?: string | null;
+	layout?: string | null;
+	spread?: string | boolean | null;
+	orientation?: string;
+	minSpreadWidth?: number;
+	stylesheet?: string | null;
+	resizeOnOrientationChange?: boolean;
+	script?: string | null;
+	infinite?: boolean;
+	overflow?: string;
+	snap?: boolean | object;
+	direction?: string;
+	defaultDirection?: string;
+	allowScriptedContent?: boolean;
+	allowPopups?: boolean;
+}
+
+/** Options merged with the defaults and with the state derived on start. */
+export interface RenditionSettings extends RenditionOptions {
+	globalLayoutProperties?: LayoutProperties;
+}
+
+export interface LayoutProperties {
+	layout: string;
+	spread: string | boolean;
+	orientation: string;
+	flow: string;
+	viewport: string;
+	minSpreadWidth: number;
+	direction: string;
+}
+
+export interface DisplayedLocation {
+	index: number;
+	href: string;
+	cfi: string;
+	location?: number;
+	percentage?: number;
+	page?: number;
+	displayed: {
+		page: number;
+		total: number;
+	};
+}
+
+export interface Location {
+	start: DisplayedLocation;
+	end: DisplayedLocation;
+	atStart?: boolean;
+	atEnd?: boolean;
+}
+
+type ViewManagerConstructor = new (options: ManagerOptions) => DefaultViewManager;
+
+interface Rendition extends EventEmitterMethods {}
 
 /**
  * Displays an Epub as a series of Views for each Section.
@@ -41,7 +110,31 @@ import ContinuousViewManager from "./managers/continuous/index";
  * @param {boolean} [options.allowPopups=false] enable opening popup in content
  */
 class Rendition {
-	constructor(book, options) {
+	declare settings: RenditionSettings;
+	declare manager: DefaultViewManager;
+	declare ViewManager: ViewManagerConstructor;
+	declare View: ViewConstructor;
+	declare book: Book;
+	declare hooks: {
+		display: Hook;
+		serialize: Hook;
+		content: Hook;
+		unloaded: Hook;
+		layout: Hook;
+		render: Hook;
+		show: Hook;
+	};
+	declare themes: Themes;
+	declare annotations: Annotations;
+	declare epubcfi: EpubCFI;
+	declare q: Queue;
+	declare location: Location | undefined;
+	declare starting: Defer<void>;
+	declare started: Promise<void>;
+	declare displaying: Defer<Section> | undefined;
+	declare _layout: Layout;
+
+	constructor(book: Book, options?: RenditionOptions) {
 
 		this.settings = extend(this.settings || {}, {
 			width: null,
@@ -60,12 +153,12 @@ class Rendition {
 			defaultDirection: "ltr",
 			allowScriptedContent: false,
 			allowPopups: false
-		});
+		}) as RenditionSettings;
 
 		extend(this.settings, options);
 
 		if (typeof(this.settings.manager) === "object") {
-			this.manager = this.settings.manager;
+			this.manager = this.settings.manager as DefaultViewManager;
 		}
 
 		this.book = book;
@@ -76,7 +169,7 @@ class Rendition {
 		 * @property {Hook} hooks.content
 		 * @memberof Rendition
 		 */
-		this.hooks = {};
+		this.hooks = {} as Rendition["hooks"];
 		this.hooks.display = new Hook(this);
 		this.hooks.serialize = new Hook(this);
 		this.hooks.content = new Hook(this);
@@ -146,7 +239,7 @@ class Rendition {
 		// Hold queue until book is opened
 		this.q.enqueue(this.book.opened);
 
-		this.starting = new defer();
+		this.starting = new defer<void>();
 		/**
 		 * @member {promise} started returns after the rendition has started
 		 * @memberof Rendition
@@ -161,7 +254,7 @@ class Rendition {
 	 * Set the manager function
 	 * @param {function} manager
 	 */
-	setManager(manager) {
+	setManager(manager: DefaultViewManager) {
 		this.manager = manager;
 	}
 
@@ -170,7 +263,7 @@ class Rendition {
 	 * @param  {string|object} manager [description]
 	 * @return {method}
 	 */
-	requireManager(manager) {
+	requireManager(manager: string | Function | object): ViewManagerConstructor {
 		var viewManager;
 
 		// If manager is a string, try to load from imported managers
@@ -180,7 +273,7 @@ class Rendition {
 			viewManager = ContinuousViewManager;
 		} else {
 			// otherwise, assume we were passed a class function
-			viewManager = manager;
+			viewManager = manager as ViewManagerConstructor;
 		}
 
 		return viewManager;
@@ -191,7 +284,7 @@ class Rendition {
 	 * @param  {string|object} view
 	 * @return {view}
 	 */
-	requireView(view) {
+	requireView(view: string | Function | object): ViewConstructor {
 		var View;
 
 		// If view is a string, try to load from imported views,
@@ -199,7 +292,7 @@ class Rendition {
 			View = IframeView;
 		} else {
 			// otherwise, assume we were passed a class function
-			View = view;
+			View = view as ViewConstructor;
 		}
 
 		return View;
@@ -223,14 +316,14 @@ class Rendition {
 		}
 
 		if(!this.manager) {
-			this.ViewManager = this.requireManager(this.settings.manager);
-			this.View = this.requireView(this.settings.view);
+			this.ViewManager = this.requireManager(this.settings.manager!);
+			this.View = this.requireView(this.settings.view!);
 
 			this.manager = new this.ViewManager({
 				view: this.View,
 				queue: this.q,
 				request: this.book.load.bind(this.book),
-				settings: this.settings
+				settings: this.settings as ManagerSettings
 			});
 		}
 
@@ -273,14 +366,14 @@ class Rendition {
 	 * @param  {element} element to attach to
 	 * @return {Promise}
 	 */
-	attachTo(element){
+	attachTo(element: Element | string){
 
-		return this.q.enqueue(function () {
+		return this.q.enqueue(function (this: Rendition) {
 
 			// Start rendering
-			this.manager.render(element, {
-				"width"  : this.settings.width,
-				"height" : this.settings.height
+			this.manager.render(element as HTMLElement, {
+				"width"  : this.settings.width!,
+				"height" : this.settings.height!
 			});
 
 			/**
@@ -302,11 +395,11 @@ class Rendition {
 	 * @param  {string} target Url or EpubCFI
 	 * @return {Promise}
 	 */
-	display(target){
+	display(target?: string | number): Promise<Section> {
 		if (this.displaying) {
 			this.displaying.resolve();
 		}
-		return this.q.enqueue(this._display, target);
+		return this.q.enqueue(this._display, target) as Promise<Section>;
 	}
 
 	/**
@@ -315,21 +408,21 @@ class Rendition {
 	 * @param  {string} target Url or EpubCFI
 	 * @return {Promise}
 	 */
-	_display(target){
+	_display(target?: string | number){
 		if (!this.book) {
 			return;
 		}
-		var isCfiString = this.epubcfi.isCfiString(target);
-		var displaying = new defer();
+		var isCfiString = this.epubcfi.isCfiString(target!);
+		var displaying = new defer<Section>();
 		var displayed = displaying.promise;
-		var section;
+		var section: Section | null;
 		var moveTo;
 
 		this.displaying = displaying;
 
 		// Check if this is a book percentage
 		if (this.book.locations.length() && isFloat(target)) {
-			target = this.book.locations.cfiFromPercentage(parseFloat(target));
+			target = this.book.locations.cfiFromPercentage(parseFloat(target as string));
 		}
 
 		section = this.book.spine.get(target);
@@ -341,7 +434,7 @@ class Rendition {
 
 		this.manager.display(section, target)
 			.then(() => {
-				displaying.resolve(section);
+				displaying.resolve(section!);
 				this.displaying = undefined;
 
 				/**
@@ -352,7 +445,7 @@ class Rendition {
 				 */
 				this.emit(EVENTS.RENDITION.DISPLAYED, section);
 				this.reportLocation();
-			}, (err) => {
+			}, (err: unknown) => {
 				/**
 				 * Emit that has been an error displaying
 				 * @event displayError
@@ -415,9 +508,9 @@ class Rendition {
 	 * @private
 	 * @param  {*} view
 	 */
-	afterDisplayed(view){
+	afterDisplayed(view: View){
 
-		view.on(EVENTS.VIEWS.MARK_CLICKED, (cfiRange, data) => this.triggerMarkEvent(cfiRange, data, view.contents));
+		view.on(EVENTS.VIEWS.MARK_CLICKED, (cfiRange: string, data: object) => this.triggerMarkEvent(cfiRange, data, view.contents));
 
 		this.hooks.render.trigger(view, this)
 			.then(() => {
@@ -444,7 +537,7 @@ class Rendition {
 	 * @private
 	 * @param  {*} view
 	 */
-	afterRemoved(view){
+	afterRemoved(view: View){
 		this.hooks.unloaded.trigger(view, this).then(() => {
 			/**
 			 * Emit that a section has been removed
@@ -461,7 +554,7 @@ class Rendition {
 	 * Report resize events and display the last seen location
 	 * @private
 	 */
-	onResized(size, epubcfi){
+	onResized(size: { width: number; height: number }, epubcfi?: string){
 
 		/**
 		 * Emit that the rendition has been resized
@@ -486,7 +579,7 @@ class Rendition {
 	 * Report orientation events and display the last seen location
 	 * @private
 	 */
-	onOrientationChange(orientation){
+	onOrientationChange(orientation: number | string){
 		/**
 		 * Emit that the rendition has been rotated
 		 * @event orientationchange
@@ -501,7 +594,7 @@ class Rendition {
 	 * Usually you would be better off calling display()
 	 * @param {object} offset
 	 */
-	moveTo(offset){
+	moveTo(offset: ViewOffset){
 		this.manager.moveTo(offset);
 	}
 
@@ -511,7 +604,7 @@ class Rendition {
 	 * @param {number} [height]
 	 * @param {string} [epubcfi] (optional)
 	 */
-	resize(width, height, epubcfi){
+	resize(width?: number | string, height?: number | string, epubcfi?: string){
 		if (width) {
 			this.settings.width = width;
 		}
@@ -532,18 +625,18 @@ class Rendition {
 	 * Go to the next "page" in the rendition
 	 * @return {Promise}
 	 */
-	next(){
+	next(): Promise<void> {
 		return this.q.enqueue(this.manager.next.bind(this.manager))
-			.then(this.reportLocation.bind(this));
+			.then(this.reportLocation.bind(this)) as Promise<void>;
 	}
 
 	/**
 	 * Go to the previous "page" in the rendition
 	 * @return {Promise}
 	 */
-	prev(){
+	prev(): Promise<void> {
 		return this.q.enqueue(this.manager.prev.bind(this.manager))
-			.then(this.reportLocation.bind(this));
+			.then(this.reportLocation.bind(this)) as Promise<void>;
 	}
 
 	//-- http://www.idpf.org/epub/301/spec/epub-publications.html#meta-properties-rendering
@@ -553,7 +646,7 @@ class Rendition {
 	 * @param  {object} metadata
 	 * @return {object} properties
 	 */
-	determineLayoutProperties(metadata){
+	determineLayoutProperties(metadata: Partial<PackagingMetadataObject> & { minSpreadWidth?: number }): LayoutProperties {
 		var properties;
 		var layout = this.settings.layout || metadata.layout || "reflowable";
 		var spread = this.settings.spread || metadata.spread || "auto";
@@ -563,8 +656,8 @@ class Rendition {
 		var minSpreadWidth = this.settings.minSpreadWidth || metadata.minSpreadWidth || 800;
 		var direction = this.settings.direction || metadata.direction || "ltr";
 
-		if ((this.settings.width === 0 || this.settings.width > 0) &&
-				(this.settings.height === 0 || this.settings.height > 0)) {
+		if ((this.settings.width === 0 || (this.settings.width as number) > 0) &&
+				(this.settings.height === 0 || (this.settings.height as number) > 0)) {
 			// viewport = "width="+this.settings.width+", height="+this.settings.height+"";
 		}
 
@@ -586,7 +679,7 @@ class Rendition {
 	 * (scrolled-continuous vs scrolled-doc are handled by different view managers)
 	 * @param  {string} flow
 	 */
-	flow(flow){
+	flow(flow: string){
 		var _flow = flow;
 		if (flow === "scrolled" ||
 				flow === "scrolled-doc" ||
@@ -622,14 +715,14 @@ class Rendition {
 	 * Adjust the layout of the rendition to reflowable or pre-paginated
 	 * @param  {object} settings
 	 */
-	layout(settings){
+	layout(settings?: LayoutProperties){
 		if (settings) {
 			this._layout = new Layout(settings);
 			this._layout.spread(settings.spread, this.settings.minSpreadWidth);
 
 			// this.mapping = new Mapping(this._layout.props);
 
-			this._layout.on(EVENTS.LAYOUT.UPDATED, (props, changed) => {
+			this._layout.on(EVENTS.LAYOUT.UPDATED, (props: unknown, changed: unknown) => {
 				this.emit(EVENTS.RENDITION.LAYOUT, props, changed);
 			})
 		}
@@ -646,7 +739,7 @@ class Rendition {
 	 * @param  {string} spread none | auto (TODO: implement landscape, portrait, both)
 	 * @param  {int} [min] min width to use spreads at
 	 */
-	spread(spread, min){
+	spread(spread: string | boolean, min?: number){
 
 		this.settings.spread = spread;
 
@@ -667,7 +760,7 @@ class Rendition {
 	 * Adjust the direction of the rendition
 	 * @param  {string} dir
 	 */
-	direction(dir){
+	direction(dir?: string){
 
 		this.settings.direction = dir || "ltr";
 
@@ -687,18 +780,18 @@ class Rendition {
 	 * @fires locationChanged
 	 */
 	reportLocation(){
-		return this.q.enqueue(function reportedLocation(){
-			requestAnimationFrame(function reportedLocationAfterRAF() {
-				var location = this.manager.currentLocation();
+		return this.q.enqueue(function reportedLocation(this: Rendition){
+			requestAnimationFrame(function reportedLocationAfterRAF(this: Rendition) {
+				var location = this.manager.currentLocation() as ViewLocation[] & Partial<PromiseLike<ViewLocation[]>>;
 				if (location && location.then && typeof location.then === "function") {
-					location.then(function(result) {
+					location.then(function(this: Rendition, result: ViewLocation[]) {
 						let located = this.located(result);
 
 						if (!located || !located.start || !located.end) {
 							return;
 						}
 
-						this.location = located;
+						this.location = located as Location;
 
 						this.emit(EVENTS.RENDITION.LOCATION_CHANGED, {
 							index: this.location.start.index,
@@ -717,7 +810,7 @@ class Rendition {
 						return;
 					}
 
-					this.location = located;
+					this.location = located as Location;
 
 					/**
 					 * @event locationChanged
@@ -753,10 +846,10 @@ class Rendition {
 	 * Get the Current Location object
 	 * @return {displayedLocation | promise} location (may be a promise)
 	 */
-	currentLocation(){
-		var location = this.manager.currentLocation();
+	currentLocation(): Partial<Location> | undefined {
+		var location = this.manager.currentLocation() as ViewLocation[] & Partial<PromiseLike<ViewLocation[]>>;
 		if (location && location.then && typeof location.then === "function") {
-			location.then(function(result) {
+			location.then(function(this: Rendition, result: ViewLocation[]) {
 				let located = this.located(result);
 				return located;
 			}.bind(this));
@@ -772,18 +865,18 @@ class Rendition {
 	 * @returns {displayedLocation}
 	 * @private
 	 */
-	located(location){
+	located(location: ViewLocation[]): Partial<Location> {
 		if (!location.length) {
 			return {};
 		}
 		let start = location[0];
 		let end = location[location.length-1];
 
-		let located = {
+		let located: Location = {
 			start: {
 				index: start.index,
 				href: start.href,
-				cfi: start.mapping.start,
+				cfi: start.mapping!.start!,
 				displayed: {
 					page: start.pages[0] || 1,
 					total: start.totalPages
@@ -792,7 +885,7 @@ class Rendition {
 			end: {
 				index: end.index,
 				href: end.href,
-				cfi: end.mapping.end,
+				cfi: end.mapping!.end!,
 				displayed: {
 					page: end.pages[end.pages.length-1] || 1,
 					total: end.totalPages
@@ -800,8 +893,8 @@ class Rendition {
 			}
 		};
 
-		let locationStart = this.book.locations.locationFromCfi(start.mapping.start);
-		let locationEnd = this.book.locations.locationFromCfi(end.mapping.end);
+		let locationStart = this.book.locations.locationFromCfi(start.mapping!.start!);
+		let locationEnd = this.book.locations.locationFromCfi(end.mapping!.end!);
 
 		if (locationStart != null) {
 			located.start.location = locationStart;
@@ -812,8 +905,8 @@ class Rendition {
 			located.end.percentage = this.book.locations.percentageFromLocation(locationEnd);
 		}
 
-		let pageStart = this.book.pageList.pageFromCfi(start.mapping.start);
-		let pageEnd = this.book.pageList.pageFromCfi(end.mapping.end);
+		let pageStart = this.book.pageList.pageFromCfi(start.mapping!.start!);
+		let pageEnd = this.book.pageList.pageFromCfi(end.mapping!.end!);
 
 		if (pageStart != -1) {
 			located.start.page = pageStart;
@@ -822,12 +915,12 @@ class Rendition {
 			located.end.page = pageEnd;
 		}
 
-		if (end.index === this.book.spine.last().index &&
+		if (end.index === this.book.spine.last()!.index &&
 				located.end.displayed.page >= located.end.displayed.total) {
 			located.atEnd = true;
 		}
 
-		if (start.index === this.book.spine.first().index &&
+		if (start.index === this.book.spine.first()!.index &&
 				located.start.displayed.page === 1) {
 			located.atStart = true;
 		}
@@ -845,7 +938,7 @@ class Rendition {
 
 		this.manager && this.manager.destroy();
 
-		this.book = undefined;
+		this.book = undefined!;
 
 		// this.views = null;
 
@@ -873,12 +966,12 @@ class Rendition {
 	 * @private
 	 * @param  {Contents} view contents
 	 */
-	passEvents(contents){
+	passEvents(contents: Contents){
 		DOM_EVENTS.forEach((e) => {
-			contents.on(e, (ev) => this.triggerViewEvent(ev, contents));
+			contents.on(e, (ev: Event) => this.triggerViewEvent(ev, contents));
 		});
 
-		contents.on(EVENTS.CONTENTS.SELECTED, (e) => this.triggerSelectedEvent(e, contents));
+		contents.on(EVENTS.CONTENTS.SELECTED, (e: string) => this.triggerSelectedEvent(e, contents));
 	}
 
 	/**
@@ -886,7 +979,7 @@ class Rendition {
 	 * @private
 	 * @param  {event} e
 	 */
-	triggerViewEvent(e, contents){
+	triggerViewEvent(e: Event, contents: Contents){
 		this.emit(e.type, e, contents);
 	}
 
@@ -895,7 +988,7 @@ class Rendition {
 	 * @private
 	 * @param  {string} cfirange
 	 */
-	triggerSelectedEvent(cfirange, contents){
+	triggerSelectedEvent(cfirange: string, contents: Contents){
 		/**
 		 * Emit that a text selection has occurred
 		 * @event selected
@@ -911,7 +1004,7 @@ class Rendition {
 	 * @private
 	 * @param  {EpubCFI} cfirange
 	 */
-	triggerMarkEvent(cfiRange, data, contents){
+	triggerMarkEvent(cfiRange: string, data: object, contents: Contents){
 		/**
 		 * Emit that a mark was clicked
 		 * @event markClicked
@@ -929,9 +1022,9 @@ class Rendition {
 	 * @param  {string} ignoreClass
 	 * @return {range}
 	 */
-	getRange(cfi, ignoreClass){
+	getRange(cfi: string, ignoreClass?: string){
 		var _cfi = new EpubCFI(cfi);
-		var found = this.manager.visible().filter(function (view) {
+		var found = this.manager.visible().filter(function (view: View) {
 			if(_cfi.spinePos === view.index) return true;
 		});
 
@@ -946,10 +1039,10 @@ class Rendition {
 	 * @param  {Contents} contents
 	 * @private
 	 */
-	adjustImages(contents) {
+	adjustImages(contents: Contents): Promise<void> {
 
 		if (this._layout.name === "pre-paginated") {
-			return new Promise(function(resolve){
+			return new Promise<void>(function(resolve){
 				resolve();
 			});
 		}
@@ -975,7 +1068,7 @@ class Rendition {
 			}
 		});
 
-		return new Promise(function(resolve, reject){
+		return new Promise<void>(function(resolve, reject){
 			// Wait to apply
 			setTimeout(function() {
 				resolve();
@@ -987,7 +1080,7 @@ class Rendition {
 	 * Get the Contents object of each rendered view
 	 * @returns {Contents[]}
 	 */
-	getContents () {
+	getContents (): Contents[] {
 		return this.manager ? this.manager.getContents() : [];
 	}
 
@@ -995,7 +1088,7 @@ class Rendition {
 	 * Get the views member from the manager
 	 * @returns {Views}
 	 */
-	views () {
+	views (): Views | View[] {
 		let views = this.manager ? this.manager.views : undefined;
 		return views || [];
 	}
@@ -1005,9 +1098,9 @@ class Rendition {
 	 * @param  {Contents} contents
 	 * @private
 	 */
-	handleLinks(contents) {
+	handleLinks(contents: Contents) {
 		if (contents) {
-			contents.on(EVENTS.CONTENTS.LINK_CLICKED, (href) => {
+			contents.on(EVENTS.CONTENTS.LINK_CLICKED, (href: string) => {
 				let relative = this.book.path.relative(href);
 				this.display(relative);
 			});
@@ -1021,11 +1114,11 @@ class Rendition {
 	 * @param  {Section} section
 	 * @private
 	 */
-	injectStylesheet(doc, section) {
+	injectStylesheet(doc: Document, section: Section) {
 		let style = doc.createElement("link");
 		style.setAttribute("type", "text/css");
 		style.setAttribute("rel", "stylesheet");
-		style.setAttribute("href", this.settings.stylesheet);
+		style.setAttribute("href", this.settings.stylesheet!);
 		doc.getElementsByTagName("head")[0].appendChild(style);
 	}
 
@@ -1036,10 +1129,10 @@ class Rendition {
 	 * @param  {Section} section
 	 * @private
 	 */
-	injectScript(doc, section) {
+	injectScript(doc: Document, section: Section) {
 		let script = doc.createElement("script");
 		script.setAttribute("type", "text/javascript");
-		script.setAttribute("src", this.settings.script);
+		script.setAttribute("src", this.settings.script!);
 		script.textContent = " "; // Needed to prevent self closing tag
 		doc.getElementsByTagName("head")[0].appendChild(script);
 	}
@@ -1051,7 +1144,7 @@ class Rendition {
 	 * @param  {Section} section
 	 * @private
 	 */
-	injectIdentifier(doc, section) {
+	injectIdentifier(doc: Document, section: Section) {
 		let ident = this.book.packaging.metadata.identifier;
 		let meta = doc.createElement("meta");
 		meta.setAttribute("name", "dc.relation.ispartof");

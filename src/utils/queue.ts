@@ -1,4 +1,15 @@
 import {defer, requestAnimationFrame} from "./core";
+import type { Defer } from "./core";
+
+/** A function that can be queued; it may return a promise. */
+export type QueueFunction = (...args: any[]) => unknown;
+
+export interface QueuedTask {
+	task?: QueueFunction;
+	args?: ArrayLike<unknown>;
+	deferred?: Defer<unknown>;
+	promise: PromiseLike<unknown>;
+}
 
 /**
  * Queue for handling tasks one at a time
@@ -6,10 +17,17 @@ import {defer, requestAnimationFrame} from "./core";
  * @param {scope} context what this will resolve to in the tasks
  */
 class Queue {
-	constructor(context){
+	declare _q: QueuedTask[];
+	declare context: unknown;
+	declare tick: (this: Window, callback: (time: number) => void) => unknown;
+	declare running: boolean | PromiseLike<unknown> | undefined;
+	declare paused: boolean;
+	declare defered: Defer<void>;
+
+	constructor(context?: unknown){
 		this._q = [];
 		this.context = context;
-		this.tick = requestAnimationFrame;
+		this.tick = requestAnimationFrame as Queue["tick"];
 		this.running = false;
 		this.paused = false;
 	}
@@ -18,10 +36,14 @@ class Queue {
 	 * Add an item to the queue
 	 * @return {Promise}
 	 */
+	enqueue<T>(task: (...args: any[]) => PromiseLike<T>, ...args: any[]): Promise<T>;
+	// A synchronous return value is not passed through to the promise (see dequeue)
+	enqueue(task: QueueFunction, ...args: any[]): Promise<unknown>;
+	enqueue<T>(task: Promise<T>): Promise<T>;
 	enqueue() {
 		var deferred, promise;
-		var queued;
-		var task = [].shift.call(arguments);
+		var queued: QueuedTask;
+		var task = ([] as unknown[]).shift.call(arguments as unknown as unknown[]) as QueueFunction | PromiseLike<unknown> | undefined;
 		var args = arguments;
 
 		// Handle single args without context
@@ -69,27 +91,29 @@ class Queue {
 	 * Run one item
 	 * @return {Promise}
 	 */
-	dequeue(){
-		var inwait, task, result;
+	dequeue(): PromiseLike<unknown> | undefined {
+		var inwait: QueuedTask, task, result;
 
 		if(this._q.length && !this.paused) {
-			inwait = this._q.shift();
+			inwait = this._q.shift()!;
 			task = inwait.task;
 			if(task){
 				// console.log(task)
 
-				result = task.apply(this.context, inwait.args);
+				result = task.apply(this.context, inwait.args as unknown[]) as PromiseLike<unknown> | null | undefined;
 
 				if(result && typeof result["then"] === "function") {
 					// Task is a function that returns a promise
-					return result.then(function(){
-						inwait.deferred.resolve.apply(this.context, arguments);
-					}.bind(this), function() {
-						inwait.deferred.reject.apply(this.context, arguments);
+					return result.then(function(this: Queue){
+						inwait.deferred!.resolve.apply(this.context, arguments as unknown as [unknown]);
+					}.bind(this), function(this: Queue) {
+						inwait.deferred!.reject.apply(this.context, arguments as unknown as [unknown]);
 					}.bind(this));
 				} else {
 					// Task resolves immediately
-					inwait.deferred.resolve.apply(this.context, result);
+					// TODO(types): apply() spreads `result` as an argument list, so the promise does not
+					// resolve with the task's return value (and a primitive return throws)
+					inwait.deferred!.resolve.apply(this.context, result as unknown as [unknown]);
 					return inwait.promise;
 				}
 
@@ -101,15 +125,16 @@ class Queue {
 			}
 
 		} else {
-			inwait = new defer();
-			inwait.deferred.resolve();
+			inwait = new defer() as unknown as QueuedTask;
+			// TODO(types): a Defer has no `deferred` property, so this throws a TypeError
+			inwait.deferred!.resolve();
 			return inwait.promise;
 		}
 
 	}
 
 	// Run All Immediately
-	dump(){
+	dump(): void {
 		while(this._q.length) {
 			this.dequeue();
 		}
@@ -119,19 +144,19 @@ class Queue {
 	 * Run all tasks sequentially, at convince
 	 * @return {Promise}
 	 */
-	run(){
+	run(): Promise<void> {
 
 		if(!this.running){
 			this.running = true;
-			this.defered = new defer();
+			this.defered = new defer<void>();
 		}
 
 		this.tick.call(window, () => {
 
 			if(this._q.length) {
 
-				this.dequeue()
-					.then(function(){
+				this.dequeue()!
+					.then(function(this: Queue){
 						this.run();
 					}.bind(this));
 
@@ -154,15 +179,15 @@ class Queue {
 	 * Flush all, as quickly as possible
 	 * @return {Promise}
 	 */
-	flush(){
+	flush(): PromiseLike<unknown> | true | undefined {
 
 		if(this.running){
-			return this.running;
+			return this.running as PromiseLike<unknown> | true;
 		}
 
 		if(this._q.length) {
-			this.running = this.dequeue()
-				.then(function(){
+			this.running = this.dequeue()!
+				.then(function(this: Queue): unknown {
 					this.running = undefined;
 					return this.flush();
 				}.bind(this));
@@ -175,7 +200,7 @@ class Queue {
 	/**
 	 * Clear all items in wait
 	 */
-	clear(){
+	clear(): void {
 		this._q = [];
 	}
 
@@ -183,21 +208,21 @@ class Queue {
 	 * Get the number of tasks in the queue
 	 * @return {number} tasks
 	 */
-	length(){
+	length(): number {
 		return this._q.length;
 	}
 
 	/**
 	 * Pause a running queue
 	 */
-	pause(){
+	pause(): void {
 		this.paused = true;
 	}
 
 	/**
 	 * End the queue
 	 */
-	stop(){
+	stop(): void {
 		this._q = [];
 		this.running = false;
 		this.paused = true;
@@ -215,13 +240,13 @@ class Queue {
  * @return {function} task
  */
 class Task {
-	constructor(task, args, context){
+	constructor(task: QueueFunction, args?: unknown, context?: unknown){
 
-		return function(){
-			var toApply = arguments || [];
+		return function(this: unknown){
+			var toApply = (arguments || []) as unknown as unknown[];
 
 			return new Promise( (resolve, reject) => {
-				var callback = function(value, err){
+				var callback = function(value: unknown, err?: unknown){
 					if (!value && err) {
 						reject(err);
 					} else {

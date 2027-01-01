@@ -6,6 +6,46 @@ import { replaceBase } from "./utils/replacements";
 import Request from "./utils/request";
 import { DOMParser as XMLDOMSerializer } from "@xmldom/xmldom";
 
+export interface GlobalLayout {
+	layout: string;
+	spread: string;
+	orientation: string;
+}
+
+export interface LayoutSettings {
+	layout: string;
+	spread: string;
+	orientation: string;
+	[property: string]: string;
+}
+
+export interface SpineItem {
+	id?: string | null;
+	idref: string;
+	linear: string;
+	properties: string[];
+	index: number;
+	cfiBase: string;
+	href?: string;
+	url?: string;
+	canonical?: string;
+	next: () => Section | undefined;
+	prev: () => Section | undefined;
+}
+
+export interface SectionHooks {
+	serialize: Hook;
+	content: Hook;
+}
+
+export interface SearchResult {
+	cfi: string;
+	excerpt: string;
+}
+
+/** Request method used to load the section document */
+export type SectionRequest = (url: string) => Promise<unknown>;
+
 /**
  * Represents a Section of the Book
  *
@@ -14,14 +54,30 @@ import { DOMParser as XMLDOMSerializer } from "@xmldom/xmldom";
  * @param {object} hooks hooks for serialize and content
  */
 class Section {
-	constructor(item, hooks){
+	declare idref: string;
+	declare linear: boolean;
+	declare properties: string[];
+	declare index: number;
+	declare href: string;
+	declare url: string;
+	declare canonical: string;
+	declare next: () => Section | undefined;
+	declare prev: () => Section | undefined;
+	declare cfiBase: string;
+	declare hooks: SectionHooks;
+	declare document: Document | undefined;
+	declare contents: Element | undefined;
+	declare output: string | undefined;
+	declare request?: SectionRequest;
+
+	constructor(item: SpineItem, hooks?: SectionHooks){
 		this.idref = item.idref;
 		this.linear = item.linear === "yes";
 		this.properties = item.properties;
 		this.index = item.index;
-		this.href = item.href;
-		this.url = item.url;
-		this.canonical = item.canonical;
+		this.href = item.href!;
+		this.url = item.url!;
+		this.canonical = item.canonical!;
 		this.next = item.next;
 		this.prev = item.prev;
 
@@ -30,7 +86,7 @@ class Section {
 		if (hooks) {
 			this.hooks = hooks;
 		} else {
-			this.hooks = {};
+			this.hooks = {} as SectionHooks;
 			this.hooks.serialize = new Hook(this);
 			this.hooks.content = new Hook(this);
 		}
@@ -45,27 +101,27 @@ class Section {
 	 * @param  {method} [_request] a request method to use for loading
 	 * @return {document} a promise with the xml document
 	 */
-	load(_request){
+	load(_request?: SectionRequest): Promise<Element> {
 		var request = _request || this.request || Request;
-		var loading = new defer();
+		var loading = new defer<Element>();
 		var loaded = loading.promise;
 
 		if(this.contents) {
 			loading.resolve(this.contents);
 		} else {
 			request(this.url)
-				.then(function(xml){
+				.then(function(this: Section, xml: unknown){
 					// var directory = new Url(this.url).directory;
 
-					this.document = xml;
-					this.contents = xml.documentElement;
+					this.document = xml as Document;
+					this.contents = (xml as Document).documentElement;
 
 					return this.hooks.content.trigger(this.document, this);
 				}.bind(this))
-				.then(function(){
-					loading.resolve(this.contents);
+				.then(function(this: Section){
+					loading.resolve(this.contents!);
 				}.bind(this))
-				.catch(function(error){
+				.catch(function(error: unknown){
 					loading.reject(error);
 				});
 		}
@@ -78,7 +134,7 @@ class Section {
 	 * @private
 	 */
 	base(){
-		return replaceBase(this.document, this);
+		return replaceBase(this.document!, this);
 	}
 
 	/**
@@ -86,18 +142,20 @@ class Section {
 	 * @param  {method} [_request] a request method to use for loading
 	 * @return {string} output a serialized XML Document
 	 */
-	render(_request){
-		var rendering = new defer();
+	render(_request?: SectionRequest): Promise<string> {
+		var rendering = new defer<string>();
 		var rendered = rendering.promise;
 		this.output; // TODO: better way to return this from hooks?
 
 		this.load(_request).
-			then(function(contents){
+			then(function(this: Section, contents: Element){
 				var userAgent = (typeof navigator !== 'undefined' && navigator.userAgent) || '';
 				var isIE = userAgent.indexOf('Trident') >= 0;
-				var Serializer;
+				var Serializer: { new(): XMLSerializer };
 				if (typeof XMLSerializer === "undefined" || isIE) {
-					Serializer = XMLDOMSerializer;
+					// TODO(types): xmldom's DOMParser has no serializeToString, so this fallback throws;
+					// XMLSerializer from xmldom was probably intended.
+					Serializer = XMLDOMSerializer as unknown as { new(): XMLSerializer };
 				} else {
 					Serializer = XMLSerializer;
 				}
@@ -105,13 +163,13 @@ class Section {
 				this.output = serializer.serializeToString(contents);
 				return this.output;
 			}.bind(this)).
-			then(function(){
+			then(function(this: Section){
 				return this.hooks.serialize.trigger(this.output, this);
 			}.bind(this)).
-			then(function(){
-				rendering.resolve(this.output);
+			then(function(this: Section){
+				rendering.resolve(this.output!);
 			}.bind(this))
-			.catch(function(error){
+			.catch(function(error: unknown){
 				rendering.reject(error);
 			});
 
@@ -123,15 +181,15 @@ class Section {
 	 * @param  {string} _query The query string to find
 	 * @return {object[]} A list of matches, with form {cfi, excerpt}
 	 */
-	find(_query){
+	find(_query: string): SearchResult[] {
 		var section = this;
-		var matches = [];
+		var matches: SearchResult[] = [];
 		var query = _query.toLowerCase();
-		var find = function(node){
-			var text = node.textContent.toLowerCase();
-			var range = section.document.createRange();
+		var find = function(node: Node){
+			var text = node.textContent!.toLowerCase();
+			var range = section.document!.createRange();
 			var cfi;
-			var pos;
+			var pos: number | undefined;
 			var last = -1;
 			var excerpt;
 			var limit = 150;
@@ -142,18 +200,18 @@ class Section {
 
 				if (pos != -1) {
 					// We found it! Generate a CFI
-					range = section.document.createRange();
+					range = section.document!.createRange();
 					range.setStart(node, pos);
 					range.setEnd(node, pos + query.length);
 
 					cfi = section.cfiFromRange(range);
 
 					// Generate the excerpt
-					if (node.textContent.length < limit) {
-						excerpt = node.textContent;
+					if (node.textContent!.length < limit) {
+						excerpt = node.textContent!;
 					}
 					else {
-						excerpt = node.textContent.substring(pos - limit/2, pos + limit/2);
+						excerpt = node.textContent!.substring(pos - limit/2, pos + limit/2);
 						excerpt = "..." + excerpt + "...";
 					}
 
@@ -168,7 +226,7 @@ class Section {
 			}
 		};
 
-		sprint(section.document, function(node) {
+		sprint(section.document!, function(node: Node) {
 			find(node);
 		});
 
@@ -182,15 +240,15 @@ class Section {
 	 * @param  {int} maxSeqEle The maximum number of Element that are combined for search, default value is 5.
 	 * @return {object[]} A list of matches, with form {cfi, excerpt}
 	 */
-	search(_query , maxSeqEle = 5){
+	search(_query: string, maxSeqEle = 5): SearchResult[] {
 		if (typeof(document.createTreeWalker) == "undefined") {
 			return this.find(_query);
 		}
-		let matches = [];
+		let matches: SearchResult[] = [];
 		const excerptLimit = 150;
 		const section = this;
 		const query = _query.toLowerCase();
-		const search = function(nodeList){
+		const search = function(nodeList: Text[]){
 			const textWithCase =  nodeList.reduce((acc ,current)=>{
 				return acc + current.textContent;
 			},"");
@@ -210,9 +268,9 @@ class Section {
 					}
 
 					let startNode = nodeList[startNodeIndex] , endNode = nodeList[endNodeIndex];
-					let range = section.document.createRange();
+					let range = section.document!.createRange();
 					range.setStart(startNode,pos);
-					let beforeEndLengthCount =  nodeList.slice(0, endNodeIndex).reduce((acc,current)=>{return acc+current.textContent.length;},0) ;
+					let beforeEndLengthCount =  nodeList.slice(0, endNodeIndex).reduce((acc,current)=>{return acc+current.textContent!.length;},0) ;
 					range.setEnd(endNode, beforeEndLengthCount > endPos ? endPos : endPos - beforeEndLengthCount );
 					cfi = section.cfiFromRange(range);
 
@@ -229,10 +287,11 @@ class Section {
 			}
 		}
 
-		const treeWalker = document.createTreeWalker(section.document, NodeFilter.SHOW_TEXT, null, false);
-		let node , nodeList = [];
+		// fourth (entityReferenceExpansion) argument is not in the DOM typings
+		const treeWalker = (document as LegacyTreeWalkerDocument).createTreeWalker(section.document!, NodeFilter.SHOW_TEXT, null, false);
+		let node: Node | null , nodeList: Text[] = [];
 		while (node = treeWalker.nextNode()) {
-			nodeList.push(node);
+			nodeList.push(node as Text);
 			if (nodeList.length == maxSeqEle){
 				search(nodeList.slice(0 , maxSeqEle));
 				nodeList = nodeList.slice(1, maxSeqEle);
@@ -250,16 +309,16 @@ class Section {
 	* @param {object} globalLayout  The global layout settings object, chapter properties string
 	* @return {object} layoutProperties Object with layout properties
 	*/
-	reconcileLayoutSettings(globalLayout){
+	reconcileLayoutSettings(globalLayout: GlobalLayout): LayoutSettings {
 		//-- Get the global defaults
-		var settings = {
+		var settings: LayoutSettings = {
 			layout : globalLayout.layout,
 			spread : globalLayout.spread,
 			orientation : globalLayout.orientation
 		};
 
 		//-- Get the chapter's display type
-		this.properties.forEach(function(prop){
+		this.properties.forEach(function(prop: string){
 			var rendition = prop.replace("rendition:", "");
 			var split = rendition.indexOf("-");
 			var property, value;
@@ -279,7 +338,7 @@ class Section {
 	 * @param  {range} _range
 	 * @return {string} cfi an EpubCFI string
 	 */
-	cfiFromRange(_range) {
+	cfiFromRange(_range: Range): string {
 		return new EpubCFI(_range, this.cfiBase).toString();
 	}
 
@@ -288,36 +347,40 @@ class Section {
 	 * @param  {element} el
 	 * @return {string} cfi an EpubCFI string
 	 */
-	cfiFromElement(el) {
+	cfiFromElement(el: Element): string {
 		return new EpubCFI(el, this.cfiBase).toString();
 	}
 
 	/**
 	 * Unload the section document
 	 */
-	unload() {
+	unload(): void {
 		this.document = undefined;
 		this.contents = undefined;
 		this.output = undefined;
 	}
 
-	destroy() {
+	destroy(): void {
 		this.unload();
 		this.hooks.serialize.clear();
 		this.hooks.content.clear();
 
-		this.hooks = undefined;
-		this.idref = undefined;
-		this.linear = undefined;
-		this.properties = undefined;
-		this.index = undefined;
-		this.href = undefined;
-		this.url = undefined;
-		this.next = undefined;
-		this.prev = undefined;
+		this.hooks = undefined!;
+		this.idref = undefined!;
+		this.linear = undefined!;
+		this.properties = undefined!;
+		this.index = undefined!;
+		this.href = undefined!;
+		this.url = undefined!;
+		this.next = undefined!;
+		this.prev = undefined!;
 
-		this.cfiBase = undefined;
+		this.cfiBase = undefined!;
 	}
+}
+
+interface LegacyTreeWalkerDocument extends Document {
+	createTreeWalker(root: Node, whatToShow?: number, filter?: NodeFilter | null, entityReferenceExpansion?: boolean): TreeWalker;
 }
 
 export default Section;

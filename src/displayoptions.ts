@@ -6,7 +6,12 @@ import {qs, qsa } from "./utils/core";
  * @param {document} displayOptionsDocument XML
  */
 class DisplayOptions {
-	constructor(displayOptionsDocument) {
+	declare interactive: string;
+	declare fixedLayout: string;
+	declare openToSpread: string;
+	declare orientationLock: string;
+
+	constructor(displayOptionsDocument?: Document) {
 		this.interactive = "";
 		this.fixedLayout = "";
 		this.openToSpread = "";
@@ -22,7 +27,7 @@ class DisplayOptions {
 	 * @param  {document} displayOptionsDocument XML
 	 * @return {DisplayOptions} self
 	 */
-	parse(displayOptionsDocument) {
+	parse(displayOptionsDocument: Document): DisplayOptions {
 		if(!displayOptionsDocument) {
 			return this;
 		}
@@ -33,14 +38,15 @@ class DisplayOptions {
 		} 
 
 		const options = qsa(displayOptionsNode, "option");
-		options.forEach((el) => {
+		// qsa only returns an HTMLCollection (no forEach) where querySelector is missing
+		(options as NodeListOf<Element>).forEach((el: Element) => {
 			let value = "";
 
 			if (el.childNodes.length) {
-				value = el.childNodes[0].nodeValue;
+				value = el.childNodes[0].nodeValue!;
 			}
 
-			switch (el.attributes.name.value) {
+			switch ((el.attributes as NamedNodeMap & { name: Attr }).name.value) {
 			    case "interactive":
 			        this.interactive = value;
 			        break;
@@ -60,10 +66,10 @@ class DisplayOptions {
 	}
 
 	destroy() {
-		this.interactive = undefined;
-		this.fixedLayout = undefined;
-		this.openToSpread = undefined;
-		this.orientationLock = undefined;
+		this.interactive = undefined!;
+		this.fixedLayout = undefined!;
+		this.openToSpread = undefined!;
+		this.orientationLock = undefined!;
 	}
 }
 

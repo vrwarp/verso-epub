@@ -1,5 +1,13 @@
+import type Section from "../../section";
+import type { View } from "../types";
+
 class Views {
-	constructor(container) {
+	declare container: HTMLElement;
+	declare _views: View[];
+	declare length: number;
+	declare hidden: boolean;
+
+	constructor(container: HTMLElement) {
 		this.container = container;
 		this._views = [];
 		this.length = 0;
@@ -18,19 +26,20 @@ class Views {
 		return this._views[this._views.length-1];
 	}
 
-	indexOf(view) {
+	indexOf(view: View) {
 		return this._views.indexOf(view);
 	}
 
+	slice(start?: number, end?: number): View[];
 	slice() {
-		return this._views.slice.apply(this._views, arguments);
+		return this._views.slice.apply(this._views, arguments as unknown as [number?, number?]);
 	}
 
-	get(i) {
+	get(i: number) {
 		return this._views[i];
 	}
 
-	append(view){
+	append(view: View){
 		this._views.push(view);
 		if(this.container){
 			this.container.appendChild(view.element);
@@ -39,7 +48,7 @@ class Views {
 		return view;
 	}
 
-	prepend(view){
+	prepend(view: View){
 		this._views.unshift(view);
 		if(this.container){
 			this.container.insertBefore(view.element, this.container.firstChild);
@@ -48,7 +57,7 @@ class Views {
 		return view;
 	}
 
-	insert(view, index) {
+	insert(view: View, index: number) {
 		this._views.splice(index, 0, view);
 
 		if(this.container){
@@ -63,7 +72,7 @@ class Views {
 		return view;
 	}
 
-	remove(view) {
+	remove(view: View) {
 		var index = this._views.indexOf(view);
 
 		if(index > -1) {
@@ -76,7 +85,7 @@ class Views {
 		this.length--;
 	}
 
-	destroy(view) {
+	destroy(view: View) {
 		if(view.displayed){
 			view.destroy();
 		}
@@ -84,18 +93,19 @@ class Views {
 		if(this.container){
 			 this.container.removeChild(view.element);
 		}
-		view = null;
+		view = null!;
 	}
 
 	// Iterators
 
+	forEach(callback: (view: View, index: number, views: View[]) => void, thisArg?: unknown): void;
 	forEach() {
-		return this._views.forEach.apply(this._views, arguments);
+		return this._views.forEach.apply(this._views, arguments as unknown as [(view: View) => void, unknown?]);
 	}
 
 	clear(){
 		// Remove all views
-		var view;
+		var view: View;
 		var len = this.length;
 
 		if(!this.length) return;
@@ -109,9 +119,9 @@ class Views {
 		this.length = 0;
 	}
 
-	find(section){
+	find(section: Section){
 
-		var view;
+		var view: View;
 		var len = this.length;
 
 		for (var i = 0; i < len; i++) {
@@ -124,8 +134,8 @@ class Views {
 	}
 
 	displayed(){
-		var displayed = [];
-		var view;
+		var displayed: View[] = [];
+		var view: View;
 		var len = this.length;
 
 		for (var i = 0; i < len; i++) {
@@ -138,7 +148,7 @@ class Views {
 	}
 
 	show(){
-		var view;
+		var view: View;
 		var len = this.length;
 
 		for (var i = 0; i < len; i++) {
@@ -151,7 +161,7 @@ class Views {
 	}
 
 	hide(){
-		var view;
+		var view: View;
 		var len = this.length;
 
 		for (var i = 0; i < len; i++) {

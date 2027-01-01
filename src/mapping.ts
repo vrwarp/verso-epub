@@ -1,5 +1,32 @@
 import EpubCFI from "./epubcfi";
 import { nodeBounds } from "./utils/core";
+import type Contents from "./contents";
+import type { LayoutProps } from "./layout";
+
+export interface EpubCFIPair {
+	start: string;
+	end: string;
+}
+
+export interface RangePair {
+	start: Range;
+	end: Range;
+}
+
+/** The layout values used for mapping; satisfied by both Layout and Layout.props */
+export type MappingLayout = Pick<LayoutProps, "spreadWidth" | "divisor" | "columnWidth" | "gap">;
+
+/** The parts of a view used by section() */
+export interface MappingView {
+	section: { cfiBase: string };
+	contents: Contents;
+	document: Document;
+}
+
+/** createTreeWalker with the obsolete fourth argument */
+type LegacyDocument = Document & {
+	createTreeWalker(root: Node, whatToShow: number, filter: NodeFilter, entityReferenceExpansion: boolean): TreeWalker;
+};
 
 /**
  * Map text locations to CFI ranges
@@ -10,7 +37,12 @@ import { nodeBounds } from "./utils/core";
  * @param {boolean} [dev] toggle developer highlighting
  */
 class Mapping {
-	constructor(layout, direction, axis, dev=false) {
+	declare layout: MappingLayout;
+	declare horizontal: boolean;
+	declare direction: string;
+	declare _dev: boolean;
+
+	constructor(layout: MappingLayout, direction?: string, axis?: string, dev: boolean = false) {
 		this.layout = layout;
 		this.horizontal = (axis === "horizontal") ? true : false;
 		this.direction = direction || "ltr";
@@ -20,7 +52,7 @@ class Mapping {
 	/**
 	 * Find CFI pairs for entire section at once
 	 */
-	section(view) {
+	section(view: MappingView): EpubCFIPair[] {
 		var ranges = this.findRanges(view);
 		var map = this.rangeListToCfiList(view.section.cfiBase, ranges);
 
@@ -34,9 +66,9 @@ class Mapping {
 	 * @param {number} start position to start at
 	 * @param {number} end position to end at
 	 */
-	page(contents, cfiBase, start, end) {
+	page(contents: Contents, cfiBase: string, start: number, end: number): EpubCFIPair | undefined {
 		var root = contents && contents.document ? contents.document.body : false;
-		var result;
+		var result: EpubCFIPair;
 
 		if (!root) {
 			return;
@@ -52,11 +84,11 @@ class Mapping {
 			let startRange = new EpubCFI(result.start).toRange(doc);
 			let endRange = new EpubCFI(result.end).toRange(doc);
 
-			let selection = doc.defaultView.getSelection();
+			let selection = doc.defaultView!.getSelection()!;
 			let r = doc.createRange();
 			selection.removeAllRanges();
-			r.setStart(startRange.startContainer, startRange.startOffset);
-			r.setEnd(endRange.endContainer, endRange.endOffset);
+			r.setStart(startRange!.startContainer, startRange!.startOffset);
+			r.setEnd(endRange!.endContainer, endRange!.endOffset);
 			selection.addRange(r);
 		}
 
@@ -70,7 +102,7 @@ class Mapping {
 	 * @param {function} func walk function
 	 * @return {*} returns the result of the walk function
 	 */
-	walk(root, func) {
+	walk<T>(root: Node, func: (node: Text) => T): T | undefined {
 		// IE11 has strange issue, if root is text node IE throws exception on
 		// calling treeWalker.nextNode(), saying
 		// Unexpected call to method or property access instead of returning null value
@@ -80,7 +112,7 @@ class Mapping {
 		// safeFilter is required so that it can work in IE as filter is a function for IE
 		// and for other browser filter is an object.
 		var filter = {
-			acceptNode: function(node) {
+			acceptNode: function(node: Text) {
 				if (node.data.trim().length > 0) {
 					return NodeFilter.FILTER_ACCEPT;
 				} else {
@@ -88,30 +120,31 @@ class Mapping {
 				}
 			}
 		};
-		var safeFilter = filter.acceptNode;
+		var safeFilter = filter.acceptNode as typeof filter.acceptNode & NodeFilter & { acceptNode: typeof filter.acceptNode };
 		safeFilter.acceptNode = filter.acceptNode;
 
-		var treeWalker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, safeFilter, false);
-		var node;
-		var result;
+		var treeWalker = (document as LegacyDocument).createTreeWalker(root, NodeFilter.SHOW_TEXT, safeFilter, false);
+		var node: Node | null;
+		var result: T | undefined;
 		while ((node = treeWalker.nextNode())) {
-			result = func(node);
+			result = func(node as Text);
 			if(result) break;
 		}
 
 		return result;
 	}
 
-	findRanges(view){
-		var columns = [];
+	findRanges(view: MappingView): RangePair[] {
+		var columns: RangePair[] = [];
 		var scrollWidth = view.contents.scrollWidth();
 		var spreads = Math.ceil( scrollWidth / this.layout.spreadWidth);
 		var count = spreads * this.layout.divisor;
 		var columnWidth = this.layout.columnWidth;
 		var gap = this.layout.gap;
-		var start, end;
+		var start: number, end: number;
 
-		for (var i = 0; i < count.pages; i++) {
+		// TODO(types): `count` is a number, so `count.pages` is undefined and this loop never runs
+		for (var i = 0; i < (count as unknown as { pages: number }).pages; i++) {
 			start = (columnWidth + gap) * i;
 			end = (columnWidth * (i+1)) + (gap * i);
 			columns.push({
@@ -131,20 +164,20 @@ class Mapping {
 	 * @param {number} end position to end at
 	 * @return {Range}
 	 */
-	findStart(root, start, end){
+	findStart(root: Node, start: number, end: number): Range {
 		var stack = [root];
-		var $el;
-		var found;
+		var $el: Node;
+		var found: Node | undefined;
 		var $prev = root;
 
 		while (stack.length) {
 
-			$el = stack.shift();
+			$el = stack.shift()!;
 
 			found = this.walk($el, (node) => {
-				var left, right, top, bottom;
-				var elPos;
-				var elRange;
+				var left: number, right: number, top: number, bottom: number;
+				var elPos: ReturnType<typeof nodeBounds>;
+				var elRange: undefined;
 
 
 				elPos = nodeBounds(node);
@@ -214,21 +247,21 @@ class Mapping {
 	 * @param {number} end position to end at
 	 * @return {Range}
 	 */
-	findEnd(root, start, end){
+	findEnd(root: Node, start: number, end: number): Range {
 		var stack = [root];
-		var $el;
+		var $el: Node;
 		var $prev = root;
-		var found;
+		var found: Node | undefined;
 
 		while (stack.length) {
 
-			$el = stack.shift();
+			$el = stack.shift()!;
 
 			found = this.walk($el, (node) => {
 
-				var left, right, top, bottom;
-				var elPos;
-				var elRange;
+				var left: number, right: number, top: number, bottom: number;
+				var elPos: ReturnType<typeof nodeBounds>;
+				var elRange: undefined;
 
 				elPos = nodeBounds(node);
 
@@ -297,11 +330,11 @@ class Mapping {
 	 * @param {number} end position to end at
 	 * @return {Range}
 	 */
-	findTextStartRange(node, start, end){
+	findTextStartRange(node: Node, start: number, end: number): Range {
 		var ranges = this.splitTextNodeIntoRanges(node);
-		var range;
-		var pos;
-		var left, top, right;
+		var range: Range;
+		var pos: DOMRect;
+		var left: number, top: number, right: number;
 
 		for (var i = 0; i < ranges.length; i++) {
 			range = ranges[i];
@@ -346,12 +379,12 @@ class Mapping {
 	 * @param {number} end position to end at
 	 * @return {Range}
 	 */
-	findTextEndRange(node, start, end){
+	findTextEndRange(node: Node, start: number, end: number): Range {
 		var ranges = this.splitTextNodeIntoRanges(node);
-		var prev;
-		var range;
-		var pos;
-		var left, right, top, bottom;
+		var prev: Range | undefined;
+		var range: Range;
+		var pos: DOMRect;
+		var left: number, right: number, top: number, bottom: number;
 
 		for (var i = 0; i < ranges.length; i++) {
 			range = ranges[i];
@@ -410,12 +443,12 @@ class Mapping {
 	 * @param {string} [_splitter] what to split on
 	 * @return {Range[]}
 	 */
-	splitTextNodeIntoRanges(node, _splitter){
-		var ranges = [];
+	splitTextNodeIntoRanges(node: Node, _splitter?: string): Range[] {
+		var ranges: Range[] = [];
 		var textContent = node.textContent || "";
 		var text = textContent.trim();
-		var range;
-		var doc = node.ownerDocument;
+		var range: Range | false;
+		var doc = node.ownerDocument!;
 		var splitter = _splitter || " ";
 
 		var pos = text.indexOf(splitter);
@@ -463,7 +496,7 @@ class Mapping {
 	 * @param {object} rangePair { start: Range, end: Range }
 	 * @return {object} { start: "epubcfi(...)", end: "epubcfi(...)" }
 	 */
-	rangePairToCfiPair(cfiBase, rangePair){
+	rangePairToCfiPair(cfiBase: string, rangePair: RangePair): EpubCFIPair {
 
 		var startRange = rangePair.start;
 		var endRange = rangePair.end;
@@ -481,9 +514,9 @@ class Mapping {
 
 	}
 
-	rangeListToCfiList(cfiBase, columns){
-		var map = [];
-		var cifPair;
+	rangeListToCfiList(cfiBase: string, columns: RangePair[]): EpubCFIPair[] {
+		var map: EpubCFIPair[] = [];
+		var cifPair: EpubCFIPair;
 
 		for (var i = 0; i < columns.length; i++) {
 			cifPair = this.rangePairToCfiPair(cfiBase, columns[i]);
@@ -500,7 +533,7 @@ class Mapping {
 	 * @param {string} axis horizontal | vertical
 	 * @return {boolean} is it horizontal?
 	 */
-	axis(axis) {
+	axis(axis?: string): boolean {
 		if (axis) {
 			this.horizontal = (axis === "horizontal") ? true : false;
 		}

@@ -3,9 +3,24 @@ import DefaultViewManager from "../default";
 import Snap from "../helpers/snap";
 import { EVENTS } from "../../utils/constants";
 import debounce from "lodash/debounce";
+import type Section from "../../section";
+import type { Defer } from "../../utils/core";
+import type { ManagerOptions, ManagerSettings, View, ViewOffset, ViewSizeChange } from "../types";
 
 class ContinuousViewManager extends DefaultViewManager {
-	constructor(options) {
+	declare snapper: Snap | undefined;
+	declare tick: typeof requestAnimationFrame;
+	declare scrollDeltaVert: number;
+	declare scrollDeltaHorz: number;
+	declare prevScrollTop: number;
+	declare prevScrollLeft: number;
+	declare didScroll: boolean;
+	declare _scrolled: () => void;
+	declare scrolledRequestId: number | undefined;
+	declare scrollTimeout: number | undefined;
+	declare trimTimeout: number | undefined;
+
+	constructor(options: ManagerOptions) {
 		super(options);
 
 		this.name = "continuous";
@@ -24,12 +39,13 @@ class ContinuousViewManager extends DefaultViewManager {
 			afterScrolledTimeout: 10,
 			allowScriptedContent: false,
 			allowPopups: false
-		});
+		}) as ManagerSettings;
 
 		extend(this.settings, options.settings || {});
 
 		// Gap can be 0, but defaults doesn't handle that
-		if (options.settings.gap != "undefined" && options.settings.gap === 0) {
+		// TODO(types): compares with the string "undefined", so this clause is always true
+		if ((options.settings.gap as unknown) != "undefined" && options.settings.gap === 0) {
 			this.settings.gap = options.settings.gap;
 		}
 
@@ -72,19 +88,19 @@ class ContinuousViewManager extends DefaultViewManager {
 		return {top, left};
 	}
 
-	display(section, target){
+	display(section: Section, target?: string | number){
 		return DefaultViewManager.prototype.display.call(this, section, target)
-			.then(function () {
+			.then(function (this: ContinuousViewManager) {
 				return this.fill();
 			}.bind(this));
 	}
 
-	fill(_full){
-		var full = _full || new defer();
+	fill(_full?: Defer<void>): Promise<void> {
+		var full = _full || new defer<void>();
 
 		this.q.enqueue(() => {
 			return this.check();
-		}).then((result) => {
+		}).then((result: unknown) => {
 			if (result) {
 				this.fill(full);
 			} else {
@@ -95,7 +111,7 @@ class ContinuousViewManager extends DefaultViewManager {
 		return full.promise;
 	}
 
-	moveTo(offset){
+	moveTo(offset: ViewOffset){
 		// var bounds = this.stage.bounds();
 		// var dist = Math.floor(offset.top / bounds.height) * bounds.height;
 		var distX = 0,
@@ -106,10 +122,10 @@ class ContinuousViewManager extends DefaultViewManager {
 
 		if(!this.isPaginated) {
 			distY = offset.top;
-			offsetY = offset.top+this.settings.offsetDelta;
+			offsetY = offset.top+this.settings.offsetDelta!;
 		} else {
 			distX = Math.floor(offset.left / this.layout.delta) * this.layout.delta;
-			offsetX = distX+this.settings.offsetDelta;
+			offsetX = distX+this.settings.offsetDelta!;
 		}
 
 		if (distX > 0 || distY > 0) {
@@ -117,12 +133,12 @@ class ContinuousViewManager extends DefaultViewManager {
 		}
 	}
 
-	afterResized(view){
+	afterResized(view: View){
 		this.emit(EVENTS.MANAGERS.RESIZE, view.section);
 	}
 
 	// Remove Previous Listeners if present
-	removeShownListeners(view){
+	removeShownListeners(view: View){
 
 		// view.off("shown", this.afterDisplayed);
 		// view.off("shown", this.afterDisplayedAbove);
@@ -130,20 +146,20 @@ class ContinuousViewManager extends DefaultViewManager {
 
 	}
 
-	add(section){
+	add(section: Section){
 		var view = this.createView(section);
 
 		this.views.append(view);
 
-		view.on(EVENTS.VIEWS.RESIZED, (bounds) => {
+		view.on(EVENTS.VIEWS.RESIZED, (bounds: ViewSizeChange) => {
 			view.expanded = true;
 		});
 
-		view.on(EVENTS.VIEWS.AXIS, (axis) => {
+		view.on(EVENTS.VIEWS.AXIS, (axis: string) => {
 			this.updateAxis(axis);
 		});
 
-		view.on(EVENTS.VIEWS.WRITING_MODE, (mode) => {
+		view.on(EVENTS.VIEWS.WRITING_MODE, (mode: string) => {
 			this.updateWritingMode(mode);
 		});
 
@@ -154,18 +170,18 @@ class ContinuousViewManager extends DefaultViewManager {
 		return view.display(this.request);
 	}
 
-	append(section){
+	append(section: Section){
 		var view = this.createView(section);
 
-		view.on(EVENTS.VIEWS.RESIZED, (bounds) => {
+		view.on(EVENTS.VIEWS.RESIZED, (bounds: ViewSizeChange) => {
 			view.expanded = true;
 		});
 
-		view.on(EVENTS.VIEWS.AXIS, (axis) => {
+		view.on(EVENTS.VIEWS.AXIS, (axis: string) => {
 			this.updateAxis(axis);
 		});
 
-		view.on(EVENTS.VIEWS.WRITING_MODE, (mode) => {
+		view.on(EVENTS.VIEWS.WRITING_MODE, (mode: string) => {
 			this.updateWritingMode(mode);
 		});
 
@@ -176,19 +192,19 @@ class ContinuousViewManager extends DefaultViewManager {
 		return view;
 	}
 
-	prepend(section){
+	prepend(section: Section){
 		var view = this.createView(section);
 
-		view.on(EVENTS.VIEWS.RESIZED, (bounds) => {
+		view.on(EVENTS.VIEWS.RESIZED, (bounds: ViewSizeChange) => {
 			this.counter(bounds);
 			view.expanded = true;
 		});
 
-		view.on(EVENTS.VIEWS.AXIS, (axis) => {
+		view.on(EVENTS.VIEWS.AXIS, (axis: string) => {
 			this.updateAxis(axis);
 		});
 
-		view.on(EVENTS.VIEWS.WRITING_MODE, (mode) => {
+		view.on(EVENTS.VIEWS.WRITING_MODE, (mode: string) => {
 			this.updateWritingMode(mode);
 		});
 
@@ -199,7 +215,7 @@ class ContinuousViewManager extends DefaultViewManager {
 		return view;
 	}
 
-	counter(bounds){
+	counter(bounds: ViewSizeChange){
 		if(this.settings.axis === "vertical") {
 			this.scrollBy(0, bounds.heightDelta, true);
 		} else {
@@ -207,17 +223,17 @@ class ContinuousViewManager extends DefaultViewManager {
 		}
 	}
 
-	update(_offset){
+	update(_offset?: number){
 		var container = this.bounds();
 		var views = this.views.all();
 		var viewsLength = views.length;
-		var visible = [];
+		var visible: View[] = [];
 		var offset = typeof _offset != "undefined" ? _offset : (this.settings.offset || 0);
-		var isVisible;
-		var view;
+		var isVisible: boolean;
+		var view: View;
 
-		var updating = new defer();
-		var promises = [];
+		var updating = new defer<void>();
+		var promises: Promise<void>[] = [];
 		for (var i = 0; i < viewsLength; i++) {
 			view = views[i];
 
@@ -228,9 +244,9 @@ class ContinuousViewManager extends DefaultViewManager {
 
 				if (!view.displayed) {
 					let displayed = view.display(this.request)
-						.then(function (view) {
+						.then(function (view: View) {
 							view.show();
-						}, (err) => {
+						}, (err: unknown) => {
 							view.hide();
 						});
 					promises.push(displayed);
@@ -262,7 +278,7 @@ class ContinuousViewManager extends DefaultViewManager {
 
 		if(promises.length){
 			return Promise.all(promises)
-				.catch((err) => {
+				.catch((err: unknown) => {
 					updating.reject(err);
 				});
 		} else {
@@ -274,7 +290,7 @@ class ContinuousViewManager extends DefaultViewManager {
 
 	scheduleTrim(delay = 250) {
 		clearTimeout(this.trimTimeout);
-		this.trimTimeout = setTimeout(function(){
+		this.trimTimeout = setTimeout(function(this: ContinuousViewManager){
 			// Avoid trimming while momentum scroll is still active.
 			if ((this.scrollDeltaVert || 0) > 2 || (this.scrollDeltaHorz || 0) > 2) {
 				this.scheduleTrim(120);
@@ -284,9 +300,9 @@ class ContinuousViewManager extends DefaultViewManager {
 		}.bind(this), delay);
 	}
 
-	check(_offsetLeft, _offsetTop){
-		var checking = new defer();
-		var newViews = [];
+	check(_offsetLeft?: number, _offsetTop?: number): Promise<unknown> {
+		var checking = new defer<boolean>();
+		var newViews: View[] = [];
 
 		var horizontal = (this.settings.axis === "horizontal");
 		var delta = this.settings.offset || 0;
@@ -373,7 +389,7 @@ class ContinuousViewManager extends DefaultViewManager {
 					return err;
 				});
 		} else {
-			this.q.enqueue(function(){
+			this.q.enqueue(function(this: ContinuousViewManager){
 				this.update();
 			}.bind(this));
 			checking.resolve(false);
@@ -384,7 +400,7 @@ class ContinuousViewManager extends DefaultViewManager {
 	}
 
 	trim(){
-		var task = new defer();
+		var task = new defer<void>();
 		var displayed = this.views.displayed();
 		var first = displayed[0];
 		var last = displayed[displayed.length-1];
@@ -407,10 +423,10 @@ class ContinuousViewManager extends DefaultViewManager {
 		return task.promise;
 	}
 
-	erase(view, above){ //Trim
+	erase(view: View, above?: View[]){ //Trim
 
-		var prevTop;
-		var prevLeft;
+		var prevTop: number;
+		var prevLeft: number;
 
 		if(!this.settings.fullsize) {
 			prevTop = this.container.scrollTop;
@@ -442,9 +458,9 @@ class ContinuousViewManager extends DefaultViewManager {
 
 	}
 
-	addEventListeners(stage){
+	addEventListeners(stage?: unknown){
 
-		this._onUnload = function(e){
+		this._onUnload = function(this: ContinuousViewManager, e?: Event){
 			this.ignore = true;
 			// this.scrollTo(0,0);
 			this.destroy();
@@ -460,7 +476,7 @@ class ContinuousViewManager extends DefaultViewManager {
 	}
 
 	addScrollListeners() {
-		var scroller;
+		var scroller: HTMLElement | Window;
 
 		this.tick = requestAnimationFrame;
 
@@ -487,7 +503,7 @@ class ContinuousViewManager extends DefaultViewManager {
 	}
 
 	removeEventListeners(){
-		var scroller;
+		var scroller: HTMLElement | Window;
 
 		if(!this.settings.fullsize) {
 			scroller = this.container;
@@ -496,10 +512,10 @@ class ContinuousViewManager extends DefaultViewManager {
 		}
 
 		scroller.removeEventListener("scroll", this._onScroll);
-		this._onScroll = undefined;
+		this._onScroll = undefined!;
 
 		window.removeEventListener("unload", this._onUnload);
-    	this._onUnload = undefined;
+    	this._onUnload = undefined!;
 	}
 
 	onScroll(){
@@ -520,7 +536,7 @@ class ContinuousViewManager extends DefaultViewManager {
 		this.prevScrollLeft = scrollLeft;
 
 		clearTimeout(this.scrollTimeout);
-		this.scrollTimeout = setTimeout(function(){
+		this.scrollTimeout = setTimeout(function(this: ContinuousViewManager){
 			this.scrollDeltaVert = 0;
 			this.scrollDeltaHorz = 0;
 		}.bind(this), 150);
@@ -532,7 +548,7 @@ class ContinuousViewManager extends DefaultViewManager {
 	}
 
 	scrolled() {
-		let scrolledTask = this.q.enqueue(function() {
+		let scrolledTask = this.q.enqueue(function(this: ContinuousViewManager) {
 			return this.check();
 		}.bind(this));
 
@@ -545,17 +561,17 @@ class ContinuousViewManager extends DefaultViewManager {
 		});
 
 		clearTimeout(this.afterScrolled);
-		this.afterScrolled = setTimeout(function () {
+		this.afterScrolled = setTimeout(function (this: ContinuousViewManager) {
 			Promise.resolve(scrolledTask)
 				.catch(function () {})
-				.then(function() {
+				.then(function(this: ContinuousViewManager) {
 					// Skip stale timers when newer scroll events are already queued.
 					if (requestId !== this.scrolledRequestId) {
 						return;
 					}
 
 					// Don't report scroll if we are about the snap
-					if (this.snapper && this.snapper.supportsTouch && this.snapper.needsSnap()) {
+					if (this.snapper && (this.snapper.supportsTouch as unknown as boolean) && this.snapper.needsSnap()) {
 						return;
 					}
 
@@ -585,7 +601,7 @@ class ContinuousViewManager extends DefaultViewManager {
 
 		}
 
-		this.q.enqueue(function() {
+		this.q.enqueue(function(this: ContinuousViewManager) {
 			return this.check();
 		}.bind(this));
 	}
@@ -607,12 +623,12 @@ class ContinuousViewManager extends DefaultViewManager {
 
 		}
 
-		this.q.enqueue(function() {
+		this.q.enqueue(function(this: ContinuousViewManager) {
 			return this.check();
 		}.bind(this));
 	}
 
-	updateFlow(flow){
+	updateFlow(flow: string){
 		if (this.rendered && this.snapper) {
 			this.snapper.destroy();
 			this.snapper = undefined;

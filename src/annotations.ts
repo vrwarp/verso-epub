@@ -1,6 +1,25 @@
+/// <reference path="./types/marks-pane.d.ts" preserve="true" />
 import EventEmitter from "event-emitter";
 import EpubCFI from "./epubcfi";
 import { EVENTS } from "./utils/constants";
+import type { EventEmitterMethods } from "./utils/types";
+import type Rendition from "./rendition";
+import type { View } from "./managers/types";
+
+export type AnnotationType = "highlight" | "underline" | "mark";
+
+export interface AnnotationOptions {
+	type: AnnotationType;
+	cfiRange: string;
+	data?: object;
+	sectionIndex: number;
+	cb?: Function;
+	className?: string;
+	styles?: object;
+}
+
+/** What a view returns when an annotation is attached to it. */
+export type AnnotationMark = ReturnType<View["highlight" | "underline" | "mark"]>;
 
 /**
 	* Handles managing adding & removing Annotations
@@ -8,8 +27,14 @@ import { EVENTS } from "./utils/constants";
 	* @class
 	*/
 class Annotations {
+	declare rendition: Rendition;
+	declare highlights: Annotation[];
+	declare underlines: Annotation[];
+	declare marks: Annotation[];
+	declare _annotations: Record<string, Annotation>;
+	declare _annotationsBySectionIndex: Record<number, string[]>;
 
-	constructor (rendition) {
+	constructor (rendition: Rendition) {
 		this.rendition = rendition;
 		this.highlights = [];
 		this.underlines = [];
@@ -31,7 +56,7 @@ class Annotations {
 	 * @param {object} styles CSS styles to assign to annotation
 	 * @returns {Annotation} annotation
 	 */
-	add (type, cfiRange, data, cb, className, styles) {
+	add (type: AnnotationType, cfiRange: string, data?: object, cb?: Function, className?: string, styles?: object): Annotation {
 		let hash = encodeURI(cfiRange + type);
 		let cfi = new EpubCFI(cfiRange);
 		let sectionIndex = cfi.spinePos;
@@ -55,7 +80,7 @@ class Annotations {
 
 		let views = this.rendition.views();
 
-		views.forEach( (view) => {
+		views.forEach( (view: View) => {
 			if (annotation.sectionIndex === view.index) {
 				annotation.attach(view);
 			}
@@ -69,7 +94,7 @@ class Annotations {
 	 * @param {EpubCFI} cfiRange EpubCFI range the annotation is attached to
 	 * @param {string} type Type of annotation to add: "highlight", "underline", "mark"
 	 */
-	remove (cfiRange, type) {
+	remove (cfiRange: string, type?: AnnotationType) {
 		let hash = encodeURI(cfiRange + type);
 
 		if (hash in this._annotations) {
@@ -80,7 +105,7 @@ class Annotations {
 			}
 
 			let views = this.rendition.views();
-			views.forEach( (view) => {
+			views.forEach( (view: View) => {
 				this._removeFromAnnotationBySectionIndex(annotation.sectionIndex, hash);
 				if (annotation.sectionIndex === view.index) {
 					annotation.detach(view);
@@ -95,7 +120,7 @@ class Annotations {
 	 * Remove an annotations by Section Index
 	 * @private
 	 */
-	_removeFromAnnotationBySectionIndex (sectionIndex, hash) {
+	_removeFromAnnotationBySectionIndex (sectionIndex: number, hash: string) {
 		this._annotationsBySectionIndex[sectionIndex] = this._annotationsAt(sectionIndex).filter(h => h !== hash);
 	}
 
@@ -103,7 +128,7 @@ class Annotations {
 	 * Get annotations by Section Index
 	 * @private
 	 */
-	_annotationsAt (index) {
+	_annotationsAt (index: number) {
 		return this._annotationsBySectionIndex[index];
 	}
 
@@ -116,7 +141,7 @@ class Annotations {
 	 * @param {string} className CSS class to assign to annotation
 	 * @param {object} styles CSS styles to assign to annotation
 	 */
-	highlight (cfiRange, data, cb, className, styles) {
+	highlight (cfiRange: string, data?: object, cb?: Function, className?: string, styles?: object) {
 		return this.add("highlight", cfiRange, data, cb, className, styles);
 	}
 
@@ -128,7 +153,7 @@ class Annotations {
 	 * @param {string} className CSS class to assign to annotation
 	 * @param {object} styles CSS styles to assign to annotation
 	 */
-	underline (cfiRange, data, cb, className, styles) {
+	underline (cfiRange: string, data?: object, cb?: Function, className?: string, styles?: object) {
 		return this.add("underline", cfiRange, data, cb, className, styles);
 	}
 
@@ -138,7 +163,7 @@ class Annotations {
 	 * @param {object} data Data to assign to annotation
 	 * @param {function} cb Callback after annotation is clicked
 	 */
-	mark (cfiRange, data, cb) {
+	mark (cfiRange: string, data?: object, cb?: Function) {
 		return this.add("mark", cfiRange, data, cb);
 	}
 
@@ -146,7 +171,8 @@ class Annotations {
 	 * iterate over annotations in the store
 	 */
 	each () {
-		return this._annotations.forEach.apply(this._annotations, arguments);
+		// TODO(types): _annotations is a plain object with no forEach, so this throws a TypeError
+		return (this._annotations as unknown as unknown[]).forEach.apply(this._annotations, arguments as unknown as Parameters<unknown[]["forEach"]>);
 	}
 
 	/**
@@ -154,7 +180,7 @@ class Annotations {
 	 * @param {View} view
 	 * @private
 	 */
-	inject (view) {
+	inject (view: View) {
 		let sectionIndex = view.index;
 		if (sectionIndex in this._annotationsBySectionIndex) {
 			let annotations = this._annotationsBySectionIndex[sectionIndex];
@@ -170,7 +196,7 @@ class Annotations {
 	 * @param {View} view
 	 * @private
 	 */
-	clear (view) {
+	clear (view: View) {
 		let sectionIndex = view.index;
 		if (sectionIndex in this._annotationsBySectionIndex) {
 			let annotations = this._annotationsBySectionIndex[sectionIndex];
@@ -212,7 +238,17 @@ class Annotations {
  * @param {object} styles CSS styles to assign to annotation
  * @returns {Annotation} annotation
  */
+interface Annotation extends EventEmitterMethods {}
+
 class Annotation {
+	declare type: AnnotationType;
+	declare cfiRange: string;
+	declare data: object | undefined;
+	declare sectionIndex: number;
+	declare mark: AnnotationMark | undefined;
+	declare cb: Function | undefined;
+	declare className: string | undefined;
+	declare styles: object | undefined;
 
 	constructor ({
 		type,
@@ -222,7 +258,7 @@ class Annotation {
 		cb,
 		className,
 		styles
-	}) {
+	}: AnnotationOptions) {
 		this.type = type;
 		this.cfiRange = cfiRange;
 		this.data = data;
@@ -237,7 +273,7 @@ class Annotation {
 	 * Update stored data
 	 * @param {object} data
 	 */
-	update (data) {
+	update (data?: object) {
 		this.data = data;
 	}
 
@@ -245,7 +281,7 @@ class Annotation {
 	 * Add to a view
 	 * @param {View} view
 	 */
-	attach (view) {
+	attach (view: View) {
 		let {cfiRange, data, type, mark, cb, className, styles} = this;
 		let result;
 
@@ -266,7 +302,7 @@ class Annotation {
 	 * Remove from a view
 	 * @param {View} view
 	 */
-	detach (view) {
+	detach (view?: View) {
 		let {cfiRange, type} = this;
 		let result;
 
@@ -298,4 +334,5 @@ class Annotation {
 EventEmitter(Annotation.prototype);
 
 
+export type { Annotation };
 export default Annotations

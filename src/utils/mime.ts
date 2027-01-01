@@ -3,7 +3,7 @@
 edited down
  */
 
-var table = {
+var table: Record<string, Record<string, string | string[]>> = {
 	"application" : {
 		"ecmascript" : [ "es", "ecma" ],
 		"javascript" : "js",
@@ -140,7 +140,7 @@ var table = {
 };
 
 var mimeTypes = (function() {
-	var type, subtype, val, index, mimeTypes = {};
+	var type: string, subtype: string, val, index: number, mimeTypes: Record<string, string> = {};
 	for (type in table) {
 		if (table.hasOwnProperty(type)) {
 			for (subtype in table[type]) {
@@ -162,8 +162,8 @@ var mimeTypes = (function() {
 
 var defaultValue = "text/plain";//"application/octet-stream";
 
-function lookup(filename) {
-	return filename && mimeTypes[filename.split(".").pop().toLowerCase()] || defaultValue;
+function lookup(filename?: string): string {
+	return filename && mimeTypes[filename.split(".").pop()!.toLowerCase()] || defaultValue;
 };
 
 export default { lookup };

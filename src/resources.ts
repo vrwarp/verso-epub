@@ -4,6 +4,17 @@ import Url from "./utils/url";
 import mime from "./utils/mime";
 import Path from "./utils/path";
 import path from "path-webpack";
+import type Archive from "./archive";
+import type { PackagingManifestItem, PackagingManifestObject } from "./packaging";
+
+export type Resolver = (path: string, absolute?: boolean) => string;
+
+export interface ResourcesOptions {
+	replacements?: string;
+	archive?: Archive;
+	resolver?: Resolver;
+	request?: (url: string, type: string) => Promise<unknown>;
+}
 
 /**
  * Handle Package Resources
@@ -15,7 +26,17 @@ import path from "path-webpack";
  * @param {method} [options.resolver]
  */
 class Resources {
-	constructor(manifest, options) {
+	declare settings: ResourcesOptions & { replacements: string };
+	declare manifest: PackagingManifestObject;
+	declare resources: PackagingManifestItem[];
+	declare replacementUrls: string[];
+	declare html: PackagingManifestItem[];
+	declare assets: PackagingManifestItem[];
+	declare css: PackagingManifestItem[];
+	declare urls: string[];
+	declare cssUrls: string[];
+
+	constructor(manifest: PackagingManifestObject, options?: ResourcesOptions) {
 		this.settings = {
 			replacements: (options && options.replacements) || "base64",
 			archive: (options && options.archive),
@@ -30,10 +51,10 @@ class Resources {
 	 * Process resources
 	 * @param {Manifest} manifest
 	 */
-	process(manifest){
+	process(manifest: PackagingManifestObject): void {
 		this.manifest = manifest;
 		this.resources = Object.keys(manifest).
-			map(function (key){
+			map(function (key: string){
 				return manifest[key];
 			});
 
@@ -54,11 +75,11 @@ class Resources {
 	 * Split resources by type
 	 * @private
 	 */
-	split(){
+	split(): void {
 
 		// HTML
 		this.html = this.resources.
-			filter(function (item){
+			filter(function (item: PackagingManifestItem){
 				if (item.type === "application/xhtml+xml" ||
 						item.type === "text/html") {
 					return true;
@@ -67,7 +88,7 @@ class Resources {
 
 		// Exclude HTML
 		this.assets = this.resources.
-			filter(function (item){
+			filter(function (item: PackagingManifestItem){
 				if (item.type !== "application/xhtml+xml" &&
 						item.type !== "text/html") {
 					return true;
@@ -76,7 +97,7 @@ class Resources {
 
 		// Only CSS
 		this.css = this.resources.
-			filter(function (item){
+			filter(function (item: PackagingManifestItem){
 				if (item.type === "text/css") {
 					return true;
 				}
@@ -87,16 +108,16 @@ class Resources {
 	 * Convert split resources into Urls
 	 * @private
 	 */
-	splitUrls(){
+	splitUrls(): void {
 
 		// All Assets Urls
 		this.urls = this.assets.
-			map(function(item) {
+			map(function(item: PackagingManifestItem) {
 				return item.href;
 			}.bind(this));
 
 		// Css Urls
-		this.cssUrls = this.css.map(function(item) {
+		this.cssUrls = this.css.map(function(item: PackagingManifestItem) {
 			return item.href;
 		});
 
@@ -107,7 +128,7 @@ class Resources {
 	 * @param {string} url
 	 * @return {Promise<string>} Promise resolves with url string
 	 */
-	createUrl (url) {
+	createUrl (url: string): Promise<string> {
 		var parsedUrl = new Url(url);
 		var mimeType = mime.lookup(parsedUrl.filename);
 
@@ -115,16 +136,16 @@ class Resources {
 			return this.settings.archive.createUrl(url, {"base64": (this.settings.replacements === "base64")});
 		} else {
 			if (this.settings.replacements === "base64") {
-				return this.settings.request(url, 'blob')
+				return this.settings.request!(url, 'blob')
 					.then((blob) => {
-						return blob2base64(blob);
+						return blob2base64(blob as Blob);
 					})
 					.then((blob) => {
 						return createBase64Url(blob, mimeType);
 					});
 			} else {
-				return this.settings.request(url, 'blob').then((blob) => {
-					return createBlobUrl(blob, mimeType);
+				return this.settings.request!(url, 'blob').then((blob) => {
+					return createBlobUrl(blob as Blob, mimeType);
 				})
 			}
 		}
@@ -134,15 +155,15 @@ class Resources {
 	 * Create blob urls for all the assets
 	 * @return {Promise}         returns replacement urls
 	 */
-	replacements(){
+	replacements(): Promise<Array<string | null>> {
 		if (this.settings.replacements === "none") {
-			return new Promise(function(resolve) {
+			return new Promise<string[]>(function(this: Resources, resolve: (urls: string[]) => void) {
 				resolve(this.urls);
 			}.bind(this));
 		}
 
 		var replacements = this.urls.map( (url) => {
-				var absolute = this.settings.resolver(url);
+				var absolute = this.settings.resolver!(url);
 
 				return this.createUrl(absolute).
 					catch((err) => {
@@ -167,17 +188,17 @@ class Resources {
 	 * @param  {method} [resolver]
 	 * @return {Promise}
 	 */
-	replaceCss(archive, resolver){
-		var replaced = [];
+	replaceCss(archive?: Archive, resolver?: Resolver): Promise<void[]> {
+		var replaced: Promise<void>[] = [];
 		archive = archive || this.settings.archive;
 		resolver = resolver || this.settings.resolver;
-		this.cssUrls.forEach(function(href) {
+		this.cssUrls.forEach(function(this: Resources, href: string) {
 			var replacement = this.createCssFile(href, archive, resolver)
-				.then(function (replacementUrl) {
+				.then(function (this: Resources, replacementUrl: string | void) {
 					// switch the url in the replacementUrls
 					var indexInUrls = this.urls.indexOf(href);
 					if (indexInUrls > -1) {
-						this.replacementUrls[indexInUrls] = replacementUrl;
+						this.replacementUrls[indexInUrls] = replacementUrl!;
 					}
 				}.bind(this))
 
@@ -193,29 +214,30 @@ class Resources {
 	 * @param  {string} href the original css file
 	 * @return {Promise}  returns a BlobUrl to the new CSS file or a data url
 	 */
-	createCssFile(href){
-		var newUrl;
+	createCssFile(href: string, archive?: Archive, resolver?: Resolver): Promise<string | void>;
+	createCssFile(href: string): Promise<string | void> {
+		var newUrl: string;
 
 		if (path.isAbsolute(href)) {
-			return new Promise(function(resolve){
+			return new Promise<void>(function(resolve){
 				resolve();
 			});
 		}
 
-		var absolute = this.settings.resolver(href);
+		var absolute = this.settings.resolver!(href);
 
 		// Get the text of the css file from the archive
-		var textResponse;
+		var textResponse: Promise<string> | undefined;
 
 		if (this.settings.archive) {
 			textResponse = this.settings.archive.getText(absolute);
 		} else {
-			textResponse = this.settings.request(absolute, "text");
+			textResponse = this.settings.request!(absolute, "text") as Promise<string>;
 		}
 
 		// Get asset links relative to css file
 		var relUrls = this.urls.map( (assetHref) => {
-			var resolved = this.settings.resolver(assetHref);
+			var resolved = this.settings.resolver!(assetHref);
 			var relative = new Path(absolute).relative(resolved);
 
 			return relative;
@@ -223,7 +245,7 @@ class Resources {
 
 		if (!textResponse) {
 			// file not found, don't replace
-			return new Promise(function(resolve){
+			return new Promise<void>(function(resolve){
 				resolve();
 			});
 		}
@@ -242,7 +264,7 @@ class Resources {
 			return newUrl;
 		}, (err) => {
 			// handle response errors
-			return new Promise(function(resolve){
+			return new Promise<void>(function(resolve){
 				resolve();
 			});
 		});
@@ -255,13 +277,13 @@ class Resources {
 	 * @param  {resolver} [resolver]
 	 * @return {string[]} array with relative Urls
 	 */
-	relativeTo(absolute, resolver){
+	relativeTo(absolute: string, resolver?: Resolver): string[] {
 		resolver = resolver || this.settings.resolver;
 
 		// Get Urls relative to current sections
 		return this.urls.
-			map(function(href) {
-				var resolved = resolver(href);
+			map(function(href: string) {
+				var resolved = resolver!(href);
 				var relative = new Path(absolute).relative(resolved);
 				return relative;
 			}.bind(this));
@@ -272,13 +294,13 @@ class Resources {
 	 * @param  {string} path
 	 * @return {string} url
 	 */
-	get(path) {
+	get(path: string): Promise<string> | undefined {
 		var indexInUrls = this.urls.indexOf(path);
 		if (indexInUrls === -1) {
 			return;
 		}
 		if (this.replacementUrls.length) {
-			return new Promise(function(resolve, reject) {
+			return new Promise<string>(function(this: Resources, resolve: (url: string) => void, reject: (reason?: unknown) => void) {
 				resolve(this.replacementUrls[indexInUrls]);
 			}.bind(this));
 		} else {
@@ -293,7 +315,7 @@ class Resources {
 	 * @param  {string} [url]   url to resolve to
 	 * @return {string}         content with urls substituted
 	 */
-	substitute(content, url) {
+	substitute(content: string, url?: string): string {
 		var relUrls;
 		if (url) {
 			relUrls = this.relativeTo(url);
@@ -303,17 +325,17 @@ class Resources {
 		return substitute(content, relUrls, this.replacementUrls);
 	}
 
-	destroy() {
-		this.settings = undefined;
-		this.manifest = undefined;
-		this.resources = undefined;
-		this.replacementUrls = undefined;
-		this.html = undefined;
-		this.assets = undefined;
-		this.css = undefined;
+	destroy(): void {
+		this.settings = undefined!;
+		this.manifest = undefined!;
+		this.resources = undefined!;
+		this.replacementUrls = undefined!;
+		this.html = undefined!;
+		this.assets = undefined!;
+		this.css = undefined!;
 
-		this.urls = undefined;
-		this.cssUrls = undefined;
+		this.urls = undefined!;
+		this.cssUrls = undefined!;
 	}
 }
 

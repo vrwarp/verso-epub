@@ -5,6 +5,37 @@ const TEXT_NODE = 3;
 const COMMENT_NODE = 8;
 const DOCUMENT_NODE = 9;
 
+export interface EpubCFIStep {
+	type: "element" | "text";
+	index: number;
+	id?: string | null;
+	tagName?: string;
+}
+
+export interface EpubCFITerminal {
+	offset: number | null;
+	assertion: string | null | undefined;
+}
+
+export interface EpubCFIComponent {
+	steps: EpubCFIStep[];
+	/** null only for the shared path of a range CFI built from a DOM Range */
+	terminal: EpubCFITerminal | null;
+}
+
+/** The fields of a parsed CFI */
+export interface EpubCFIData {
+	spinePos: number;
+	range: boolean;
+	base: EpubCFIComponent;
+	path: EpubCFIComponent;
+	start: EpubCFIComponent | null;
+	end: EpubCFIComponent | null;
+}
+
+/** CFI data built from a DOM Range or Node; spinePos is only known for a string base */
+export type EpubCFIDomData = Omit<EpubCFIData, "spinePos"> & { spinePos?: number };
+
 /**
 	* Parsing and creation of EpubCFIs: http://www.idpf.org/epub/linking/cfi/epub-cfi.html
 
@@ -23,17 +54,25 @@ const DOCUMENT_NODE = 9;
 	@param {string} [ignoreClass] class to ignore when parsing DOM
 */
 class EpubCFI {
-	constructor(cfiFrom, base, ignoreClass){
-		var type;
+	declare str: string;
+	declare base: EpubCFIComponent;
+	declare spinePos: number;
+	declare range: boolean;
+	declare path: EpubCFIComponent;
+	declare start: EpubCFIComponent | null;
+	declare end: EpubCFIComponent | null;
+
+	constructor(cfiFrom?: string | Range | Node | EpubCFI, base?: string | EpubCFIComponent | object, ignoreClass?: string){
+		var type: "string" | "range" | "node" | "EpubCFI" | false;
 
 		this.str = "";
 
-		this.base = {};
+		this.base = {} as EpubCFIComponent;
 		this.spinePos = 0; // For compatibility
 
 		this.range = false; // true || false;
 
-		this.path = {};
+		this.path = {} as EpubCFIComponent;
 		this.start = null;
 		this.end = null;
 
@@ -44,22 +83,22 @@ class EpubCFI {
 
 		if(typeof base === "string") {
 			this.base = this.parseComponent(base);
-		} else if(typeof base === "object" && base.steps) {
-			this.base = base;
+		} else if(typeof base === "object" && (base as EpubCFIComponent).steps) {
+			this.base = base as EpubCFIComponent;
 		}
 
 		type = this.checkType(cfiFrom);
 
 
 		if(type === "string") {
-			this.str = cfiFrom;
-			return extend(this, this.parse(cfiFrom));
+			this.str = cfiFrom as string;
+			return extend(this, this.parse(cfiFrom as string));
 		} else if (type === "range") {
-			return extend(this, this.fromRange(cfiFrom, this.base, ignoreClass));
+			return extend(this, this.fromRange(cfiFrom as Range, this.base, ignoreClass));
 		} else if (type === "node") {
-			return extend(this, this.fromNode(cfiFrom, this.base, ignoreClass));
-		} else if (type === "EpubCFI" && cfiFrom.path) {
-			return cfiFrom;
+			return extend(this, this.fromNode(cfiFrom as Node, this.base, ignoreClass));
+		} else if (type === "EpubCFI" && (cfiFrom as EpubCFI).path) {
+			return cfiFrom as EpubCFI;
 		} else if (!cfiFrom) {
 			return this;
 		} else {
@@ -72,14 +111,14 @@ class EpubCFI {
 	 * Check the type of constructor input
 	 * @private
 	 */
-	checkType(cfi) {
+	checkType(cfi: unknown): "string" | "range" | "node" | "EpubCFI" | false {
 
 		if (this.isCfiString(cfi)) {
 			return "string";
 		// Is a range object
-		} else if (cfi && typeof cfi === "object" && (type(cfi) === "Range" || typeof(cfi.startContainer) != "undefined")){
+		} else if (cfi && typeof cfi === "object" && (type(cfi) === "Range" || typeof((cfi as Range).startContainer) != "undefined")){
 			return "range";
-		} else if (cfi && typeof cfi === "object" && typeof(cfi.nodeType) != "undefined" ){ // || typeof cfi === "function"
+		} else if (cfi && typeof cfi === "object" && typeof((cfi as Node).nodeType) != "undefined" ){ // || typeof cfi === "function"
 			return "node";
 		} else if (cfi && typeof cfi === "object" && cfi instanceof EpubCFI){
 			return "EpubCFI";
@@ -93,16 +132,16 @@ class EpubCFI {
 	 * @param {string} cfiStr
 	 * @returns {object} cfi
 	 */
-	parse(cfiStr) {
-		var cfi = {
+	parse(cfiStr: string): EpubCFIData | Pick<EpubCFIData, "spinePos"> {
+		var cfi: EpubCFIData = {
 			spinePos: -1,
 			range: false,
-			base: {},
-			path: {},
+			base: {} as EpubCFIComponent,
+			path: {} as EpubCFIComponent,
 			start: null,
 			end: null
 		};
-		var baseComponent, pathComponent, range;
+		var baseComponent: string, pathComponent: string | undefined, range: string[] | false;
 
 		if(typeof cfiStr !== "string") {
 			return {spinePos: -1};
@@ -123,7 +162,7 @@ class EpubCFI {
 		cfi.base = this.parseComponent(baseComponent);
 
 		pathComponent = this.getPathComponent(cfiStr);
-		cfi.path = this.parseComponent(pathComponent);
+		cfi.path = this.parseComponent(pathComponent!);
 
 		range = this.getRange(cfiStr);
 
@@ -142,8 +181,8 @@ class EpubCFI {
 		return cfi;
 	}
 
-	parseComponent(componentStr){
-		var component = {
+	parseComponent(componentStr: string): EpubCFIComponent {
+		var component: EpubCFIComponent = {
 			steps: [],
 			terminal: {
 				offset: null,
@@ -152,7 +191,7 @@ class EpubCFI {
 		};
 		var parts = componentStr.split(":");
 		var steps = parts[0].split("/");
-		var terminal;
+		var terminal: string;
 
 		if(parts.length > 1) {
 			terminal = parts[1];
@@ -163,15 +202,15 @@ class EpubCFI {
 			steps.shift(); // Ignore the first slash
 		}
 
-		component.steps = steps.map(function(step){
-			return this.parseStep(step);
+		component.steps = steps.map(function(this: EpubCFI, step: string){
+			return this.parseStep(step)!;
 		}.bind(this));
 
 		return component;
 	}
 
-	parseStep(stepStr){
-		var type, num, index, has_brackets, id;
+	parseStep(stepStr: string): EpubCFIStep | undefined {
+		var type: "element" | "text", num: number, index: number, has_brackets: RegExpMatchArray | null, id: string | undefined;
 
 		has_brackets = stepStr.match(/\[(.*)\]/);
 		if(has_brackets && has_brackets[1]){
@@ -196,12 +235,12 @@ class EpubCFI {
 		return {
 			"type" : type,
 			"index" : index,
-			"id" : id || null
+			"id" : id! || null
 		};
 	}
 
-	parseTerminal(termialStr){
-		var characterOffset, textLocationAssertion;
+	parseTerminal(termialStr: string): EpubCFITerminal {
+		var characterOffset: number | null, textLocationAssertion: string | undefined;
 		var assertion = termialStr.match(/\[(.*)\]/);
 
 		if(assertion && assertion[1]){
@@ -217,19 +256,19 @@ class EpubCFI {
 
 		return {
 			"offset": characterOffset,
-			"assertion": textLocationAssertion
+			"assertion": textLocationAssertion!
 		};
 
 	}
 
-	getChapterComponent(cfiStr) {
+	getChapterComponent(cfiStr: string): string {
 
 		var indirection = cfiStr.split("!");
 
 		return indirection[0];
 	}
 
-	getPathComponent(cfiStr) {
+	getPathComponent(cfiStr: string): string | undefined {
 
 		var indirection = cfiStr.split("!");
 
@@ -240,7 +279,7 @@ class EpubCFI {
 
 	}
 
-	getRange(cfiStr) {
+	getRange(cfiStr: string): string[] | false {
 
 		var ranges = cfiStr.split(",");
 
@@ -254,18 +293,18 @@ class EpubCFI {
 		return false;
 	}
 
-	getCharecterOffsetComponent(cfiStr) {
+	getCharecterOffsetComponent(cfiStr: string): string {
 		var splitStr = cfiStr.split(":");
 		return splitStr[1] || "";
 	}
 
-	joinSteps(steps) {
+	joinSteps(steps: EpubCFIStep[]): string {
 		if(!steps) {
 			return "";
 		}
 
 		return steps.map(function(part){
-			var segment = "";
+			var segment: string = "";
 
 			if(part.type === "element") {
 				segment += (part.index + 1) * 2;
@@ -285,7 +324,7 @@ class EpubCFI {
 
 	}
 
-	segmentString(segment) {
+	segmentString(segment: EpubCFIComponent): string {
 		var segmentString = "/";
 
 		segmentString += this.joinSteps(segment.steps);
@@ -305,7 +344,7 @@ class EpubCFI {
 	 * Convert CFI to a epubcfi(...) string
 	 * @returns {string} epubcfi
 	 */
-	toString() {
+	toString(): string {
 		var cfiString = "epubcfi(";
 
 		cfiString += this.segmentString(this.base);
@@ -334,9 +373,9 @@ class EpubCFI {
 	 * Compare which of two CFIs is earlier in the text
 	 * @returns {number} First is earlier = -1, Second is earlier = 1, They are equal = 0
 	 */
-	compare(cfiOne, cfiTwo) {
-		var stepsA, stepsB;
-		var terminalA, terminalB;
+	compare(cfiOne: string | EpubCFI, cfiTwo: string | EpubCFI): 1 | -1 | 0 {
+		var stepsA: EpubCFIStep[], stepsB: EpubCFIStep[];
+		var terminalA: EpubCFITerminal, terminalB: EpubCFITerminal;
 
 		var rangeAStartSteps, rangeAEndSteps;
 		var rangeBEndSteps, rangeBEndSteps;
@@ -358,19 +397,19 @@ class EpubCFI {
 		}
 
 		if (cfiOne.range) {
-			stepsA = cfiOne.path.steps.concat(cfiOne.start.steps);
-			terminalA = cfiOne.start.terminal;
+			stepsA = cfiOne.path.steps.concat(cfiOne.start!.steps);
+			terminalA = cfiOne.start!.terminal!;
 		} else {
 			stepsA = cfiOne.path.steps;
-			terminalA = cfiOne.path.terminal;
+			terminalA = cfiOne.path.terminal!;
 		}
 
 		if (cfiTwo.range) {
-			stepsB = cfiTwo.path.steps.concat(cfiTwo.start.steps);
-			terminalB = cfiTwo.start.terminal;
+			stepsB = cfiTwo.path.steps.concat(cfiTwo.start!.steps);
+			terminalB = cfiTwo.start!.terminal!;
 		} else {
 			stepsB = cfiTwo.path.steps;
-			terminalB = cfiTwo.path.terminal;
+			terminalB = cfiTwo.path.terminal!;
 		}
 
 		// Compare Each Step in the First item
@@ -396,10 +435,10 @@ class EpubCFI {
 		}
 
 		// Compare the character offset of the text node
-		if(terminalA.offset > terminalB.offset) {
+		if(terminalA.offset! > terminalB.offset!) {
 			return 1;
 		}
-		if(terminalA.offset < terminalB.offset) {
+		if(terminalA.offset! < terminalB.offset!) {
 			return -1;
 		}
 
@@ -407,20 +446,20 @@ class EpubCFI {
 		return 0;
 	}
 
-	step(node) {
-		var nodeType = (node.nodeType === TEXT_NODE) ? "text" : "element";
+	step(node: Node): EpubCFIStep {
+		var nodeType: "element" | "text" = (node.nodeType === TEXT_NODE) ? "text" : "element";
 
 		return {
-			"id" : node.id,
-			"tagName" : node.tagName,
+			"id" : (node as Element).id,
+			"tagName" : (node as Element).tagName,
 			"type" : nodeType,
 			"index" : this.position(node)
 		};
 	}
 
-	filteredStep(node, ignoreClass) {
+	filteredStep(node: Node, ignoreClass?: string): EpubCFIStep | undefined {
 		var filteredNode = this.filter(node, ignoreClass);
-		var nodeType;
+		var nodeType: "element" | "text";
 
 		// Node filtered, so ignore
 		if (!filteredNode) {
@@ -431,15 +470,15 @@ class EpubCFI {
 		nodeType = (filteredNode.nodeType === TEXT_NODE) ? "text" : "element";
 
 		return {
-			"id" : filteredNode.id,
-			"tagName" : filteredNode.tagName,
+			"id" : (filteredNode as Element).id,
+			"tagName" : (filteredNode as Element).tagName,
 			"type" : nodeType,
 			"index" : this.filteredPosition(filteredNode, ignoreClass)
 		};
 	}
 
-	pathTo(node, offset, ignoreClass) {
-		var segment = {
+	pathTo(node: Node, offset?: number | null, ignoreClass?: string): EpubCFIComponent {
+		var segment: EpubCFIComponent & { terminal: EpubCFITerminal } = {
 			steps: [],
 			terminal: {
 				offset: null,
@@ -447,7 +486,7 @@ class EpubCFI {
 			}
 		};
 		var currentNode = node;
-		var step;
+		var step: EpubCFIStep | undefined;
 
 		while(currentNode && currentNode.parentNode &&
 					currentNode.parentNode.nodeType != DOCUMENT_NODE) {
@@ -484,7 +523,7 @@ class EpubCFI {
 		return segment;
 	}
 
-	equalStep(stepA, stepB) {
+	equalStep(stepA?: EpubCFIStep, stepB?: EpubCFIStep): boolean {
 		if (!stepA || !stepB) {
 			return false;
 		}
@@ -505,11 +544,11 @@ class EpubCFI {
 	 * @param {string} [ignoreClass]
 	 * @returns {object} cfi
 	 */
-	fromRange(range, base, ignoreClass) {
-		var cfi = {
+	fromRange(range: Range, base?: string | EpubCFIComponent | object, ignoreClass?: string): EpubCFIDomData {
+		var cfi: EpubCFIDomData = {
 			range: false,
-			base: {},
-			path: {},
+			base: {} as EpubCFIComponent,
+			path: {} as EpubCFIComponent,
 			start: null,
 			end: null
 		};
@@ -524,7 +563,7 @@ class EpubCFI {
 
 		if (ignoreClass) {
 			// Tell pathTo if / what to ignore
-			needsIgnoring = (start.ownerDocument.querySelector("." + ignoreClass) != null);
+			needsIgnoring = (start.ownerDocument!.querySelector("." + ignoreClass) != null);
 		}
 
 
@@ -532,24 +571,24 @@ class EpubCFI {
 			cfi.base = this.parseComponent(base);
 			cfi.spinePos = cfi.base.steps[1].index;
 		} else if (typeof base === "object") {
-			cfi.base = base;
+			cfi.base = base as EpubCFIComponent;
 		}
 
 		if (range.collapsed) {
 			if (needsIgnoring) {
-				startOffset = this.patchOffset(start, startOffset, ignoreClass);
+				startOffset = this.patchOffset(start, startOffset, ignoreClass!);
 			}
 			cfi.path = this.pathTo(start, startOffset, ignoreClass);
 		} else {
 			cfi.range = true;
 
 			if (needsIgnoring) {
-				startOffset = this.patchOffset(start, startOffset, ignoreClass);
+				startOffset = this.patchOffset(start, startOffset, ignoreClass!);
 			}
 
 			cfi.start = this.pathTo(start, startOffset, ignoreClass);
 			if (needsIgnoring) {
-				endOffset = this.patchOffset(end, endOffset, ignoreClass);
+				endOffset = this.patchOffset(end, endOffset, ignoreClass!);
 			}
 
 			cfi.end = this.pathTo(end, endOffset, ignoreClass);
@@ -562,7 +601,7 @@ class EpubCFI {
 
 			// Push steps that are shared between start and end to the common path
 			var len = cfi.start.steps.length;
-			var i;
+			var i: number;
 
 			for (i = 0; i < len; i++) {
 				if (this.equalStep(cfi.start.steps[i], cfi.end.steps[i])) {
@@ -599,11 +638,11 @@ class EpubCFI {
 	 * @param {string} [ignoreClass]
 	 * @returns {object} cfi
 	 */
-	fromNode(anchor, base, ignoreClass) {
-		var cfi = {
+	fromNode(anchor: Node, base?: string | EpubCFIComponent | object, ignoreClass?: string): EpubCFIDomData {
+		var cfi: EpubCFIDomData = {
 			range: false,
-			base: {},
-			path: {},
+			base: {} as EpubCFIComponent,
+			path: {} as EpubCFIComponent,
 			start: null,
 			end: null
 		};
@@ -612,7 +651,7 @@ class EpubCFI {
 			cfi.base = this.parseComponent(base);
 			cfi.spinePos = cfi.base.steps[1].index;
 		} else if (typeof base === "object") {
-			cfi.base = base;
+			cfi.base = base as EpubCFIComponent;
 		}
 
 		cfi.path = this.pathTo(anchor, null, ignoreClass);
@@ -620,24 +659,24 @@ class EpubCFI {
 		return cfi;
 	}
 
-	filter(anchor, ignoreClass) {
-		var needsIgnoring;
-		var sibling; // to join with
-		var parent, previousSibling, nextSibling;
+	filter(anchor: Node, ignoreClass?: string): Node | false {
+		var needsIgnoring: boolean;
+		var sibling: Node | undefined; // to join with
+		var parent: Node, previousSibling: Node | null, nextSibling: Node | null;
 		var isText = false;
 
 		if (anchor.nodeType === TEXT_NODE) {
 			isText = true;
-			parent = anchor.parentNode;
-			needsIgnoring = anchor.parentNode.classList.contains(ignoreClass);
+			parent = anchor.parentNode!;
+			needsIgnoring = (anchor.parentNode as Element).classList.contains(ignoreClass!);
 		} else {
 			isText = false;
-			needsIgnoring = anchor.classList.contains(ignoreClass);
+			needsIgnoring = (anchor as Element).classList.contains(ignoreClass!);
 		}
 
 		if (needsIgnoring && isText) {
-			previousSibling = parent.previousSibling;
-			nextSibling = parent.nextSibling;
+			previousSibling = parent!.previousSibling;
+			nextSibling = parent!.nextSibling;
 
 			// If the sibling is a text node, join the nodes
 			if (previousSibling && previousSibling.nodeType === TEXT_NODE) {
@@ -663,7 +702,7 @@ class EpubCFI {
 
 	}
 
-	patchOffset(anchor, offset, ignoreClass) {
+	patchOffset(anchor: Node, offset: number, ignoreClass: string): number {
 		if (anchor.nodeType != TEXT_NODE) {
 			throw new Error("Anchor must be a text node");
 		}
@@ -672,21 +711,21 @@ class EpubCFI {
 		var totalOffset = offset;
 
 		// If the parent is a ignored node, get offset from it's start
-		if (anchor.parentNode.classList.contains(ignoreClass)) {
-			curr = anchor.parentNode;
+		if ((anchor.parentNode as Element).classList.contains(ignoreClass)) {
+			curr = anchor.parentNode!;
 		}
 
 		while (curr.previousSibling) {
 			if(curr.previousSibling.nodeType === ELEMENT_NODE) {
 				// Originally a text node, so join
-				if(curr.previousSibling.classList.contains(ignoreClass)){
-					totalOffset += curr.previousSibling.textContent.length;
+				if((curr.previousSibling as Element).classList.contains(ignoreClass)){
+					totalOffset += curr.previousSibling.textContent!.length;
 				} else {
 					break; // Normal node, dont join
 				}
 			} else {
 				// If the previous sibling is a text node, join the nodes
-				totalOffset += curr.previousSibling.textContent.length;
+				totalOffset += curr.previousSibling.textContent!.length;
 			}
 
 			curr = curr.previousSibling;
@@ -696,12 +735,12 @@ class EpubCFI {
 
 	}
 
-	normalizedMap(children, nodeType, ignoreClass) {
-		var output = {};
+	normalizedMap(children: ArrayLike<Node>, nodeType: number, ignoreClass?: string): { [childIndex: number]: number } {
+		var output: { [childIndex: number]: number } = {};
 		var prevIndex = -1;
 		var i, len = children.length;
-		var currNodeType;
-		var prevNodeType;
+		var currNodeType: number;
+		var prevNodeType: number | undefined;
 
 		for (i = 0; i < len; i++) {
 
@@ -709,7 +748,7 @@ class EpubCFI {
 
 			// Check if needs ignoring
 			if (currNodeType === ELEMENT_NODE &&
-					children[i].classList.contains(ignoreClass)) {
+					(children[i] as Element).classList.contains(ignoreClass!)) {
 				currNodeType = TEXT_NODE;
 			}
 
@@ -730,34 +769,34 @@ class EpubCFI {
 		return output;
 	}
 
-	position(anchor) {
-		var children, index;
+	position(anchor: Node): number {
+		var children: HTMLCollection | Node[], index: number;
 		if (anchor.nodeType === ELEMENT_NODE) {
-			children = anchor.parentNode.children;
+			children = (anchor.parentNode as Element).children;
 			if (!children) {
-				children = findChildren(anchor.parentNode);
+				children = findChildren(anchor.parentNode as Element);
 			}
 			index = Array.prototype.indexOf.call(children, anchor);
 		} else {
-			children = this.textNodes(anchor.parentNode);
+			children = this.textNodes(anchor.parentNode!);
 			index = children.indexOf(anchor);
 		}
 
 		return index;
 	}
 
-	filteredPosition(anchor, ignoreClass) {
-		var children, index, map;
+	filteredPosition(anchor: Node, ignoreClass?: string): number {
+		var children: ArrayLike<Node>, index: number, map: { [childIndex: number]: number };
 
 		if (anchor.nodeType === ELEMENT_NODE) {
-			children = anchor.parentNode.children;
+			children = (anchor.parentNode as Element).children;
 			map = this.normalizedMap(children, ELEMENT_NODE, ignoreClass);
 		} else {
-			children = anchor.parentNode.childNodes;
+			children = anchor.parentNode!.childNodes;
 			// Inside an ignored node
-			if(anchor.parentNode.classList.contains(ignoreClass)) {
-				anchor = anchor.parentNode;
-				children = anchor.parentNode.childNodes;
+			if((anchor.parentNode as Element).classList.contains(ignoreClass!)) {
+				anchor = anchor.parentNode!;
+				children = anchor.parentNode!.childNodes;
 			}
 			map = this.normalizedMap(children, TEXT_NODE, ignoreClass);
 		}
@@ -768,7 +807,7 @@ class EpubCFI {
 		return map[index];
 	}
 
-	stepsToXpath(steps) {
+	stepsToXpath(steps: EpubCFIStep[]): string {
 		var xpath = [".", "*"];
 
 		steps.forEach(function(step){
@@ -802,7 +841,7 @@ class EpubCFI {
 		container = startContainerParent.childNodes[lastStep.index];
 	}
 	*/
-	stepsToQuerySelector(steps) {
+	stepsToQuerySelector(steps: EpubCFIStep[]): string {
 		var query = ["html"];
 
 		steps.forEach(function(step){
@@ -822,23 +861,23 @@ class EpubCFI {
 
 	}
 
-	textNodes(container, ignoreClass) {
+	textNodes(container: Node, ignoreClass?: string): Node[] {
 		return Array.prototype.slice.call(container.childNodes).
-			filter(function (node) {
+			filter(function (node: Node) {
 				if (node.nodeType === TEXT_NODE) {
 					return true;
-				} else if (ignoreClass && node.classList.contains(ignoreClass)) {
+				} else if (ignoreClass && (node as Element).classList.contains(ignoreClass)) {
 					return true;
 				}
 				return false;
 			});
 	}
 
-	walkToNode(steps, _doc, ignoreClass) {
+	walkToNode(steps: EpubCFIStep[], _doc?: Document, ignoreClass?: string): Node | null | undefined {
 		var doc = _doc || document;
-		var container = doc.documentElement;
-		var children;
-		var step;
+		var container: Node | null | undefined = doc.documentElement;
+		var children: ArrayLike<Element>;
+		var step: EpubCFIStep;
 		var len = steps.length;
 		var i;
 
@@ -852,11 +891,11 @@ class EpubCFI {
 					container = doc.getElementById(step.id);
 				}
 				else {
-					children = container.children || findChildren(container);
+					children = (container as Element).children || findChildren(container as Element);
 					container = children[step.index];
 				}
 			} else if(step.type === "text") {
-				container = this.textNodes(container, ignoreClass)[step.index];
+				container = this.textNodes(container!, ignoreClass)[step.index];
 			}
 			if(!container) {
 				//Break the for loop as due to incorrect index we can get error if
@@ -870,10 +909,10 @@ class EpubCFI {
 		return container;
 	}
 
-	findNode(steps, _doc, ignoreClass) {
+	findNode(steps: EpubCFIStep[], _doc?: Document, ignoreClass?: string | null): Node | null | undefined {
 		var doc = _doc || document;
-		var container;
-		var xpath;
+		var container: Node | null | undefined;
+		var xpath: string;
 
 		if(!ignoreClass && typeof doc.evaluate != "undefined") {
 			xpath = this.stepsToXpath(steps);
@@ -887,20 +926,20 @@ class EpubCFI {
 		return container;
 	}
 
-	fixMiss(steps, offset, _doc, ignoreClass) {
+	fixMiss(steps: EpubCFIStep[], offset: number, _doc?: Document, ignoreClass?: string | null): { container: Node; offset: number } | undefined {
 		var container = this.findNode(steps.slice(0,-1), _doc, ignoreClass);
-		var children = container.childNodes;
-		var map = this.normalizedMap(children, TEXT_NODE, ignoreClass);
-		var child;
-		var len;
+		var children = container!.childNodes;
+		var map = this.normalizedMap(children, TEXT_NODE, ignoreClass!);
+		var child: ChildNode;
+		var len: number;
 		var lastStepIndex = steps[steps.length-1].index;
 
 		for (let childIndex in map) {
 			if (!map.hasOwnProperty(childIndex)) return;
 
 			if(map[childIndex] === lastStepIndex) {
-				child = children[childIndex];
-				len = child.textContent.length;
+				child = children[childIndex as unknown as number];
+				len = child.textContent!.length;
 				if(offset > len) {
 					offset = offset - len;
 				} else {
@@ -915,7 +954,7 @@ class EpubCFI {
 		}
 
 		return {
-			container: container,
+			container: container!,
 			offset: offset
 		};
 
@@ -927,26 +966,26 @@ class EpubCFI {
 	 * @param {string} [ignoreClass]
 	 * @return {Range}
 	 */
-	toRange(_doc, ignoreClass) {
+	toRange(_doc?: Document, ignoreClass?: string): Range | null {
 		var doc = _doc || document;
-		var range;
-		var start, end, startContainer, endContainer;
+		var range: Range;
+		var start: EpubCFIComponent, end: EpubCFIComponent, startContainer: Node | null | undefined, endContainer: Node | null | undefined;
 		var cfi = this;
-		var startSteps, endSteps;
+		var startSteps: EpubCFIStep[], endSteps: EpubCFIStep[];
 		var needsIgnoring = ignoreClass ? (doc.querySelector("." + ignoreClass) != null) : false;
-		var missed;
+		var missed: { container: Node; offset: number } | undefined;
 
 		if (typeof(doc.createRange) !== "undefined") {
 			range = doc.createRange();
 		} else {
-			range = new RangeObject();
+			range = new RangeObject() as unknown as Range;
 		}
 
 		if (cfi.range) {
-			start = cfi.start;
+			start = cfi.start!;
 			startSteps = cfi.path.steps.concat(start.steps);
 			startContainer = this.findNode(startSteps, doc, needsIgnoring ? ignoreClass : null);
-			end = cfi.end;
+			end = cfi.end!;
 			endSteps = cfi.path.steps.concat(end.steps);
 			endContainer = this.findNode(endSteps, doc, needsIgnoring ? ignoreClass : null);
 		} else {
@@ -958,15 +997,15 @@ class EpubCFI {
 		if(startContainer) {
 			try {
 
-				if(start.terminal.offset != null) {
-					range.setStart(startContainer, start.terminal.offset);
+				if(start!.terminal!.offset != null) {
+					range.setStart(startContainer, start!.terminal!.offset);
 				} else {
 					range.setStart(startContainer, 0);
 				}
 
 			} catch (e) {
-				missed = this.fixMiss(startSteps, start.terminal.offset, doc, needsIgnoring ? ignoreClass : null);
-				range.setStart(missed.container, missed.offset);
+				missed = this.fixMiss(startSteps!, start!.terminal!.offset!, doc, needsIgnoring ? ignoreClass : null);
+				range.setStart(missed!.container, missed!.offset);
 			}
 		} else {
 			console.log("No startContainer found for", this.toString());
@@ -977,15 +1016,15 @@ class EpubCFI {
 		if (endContainer) {
 			try {
 
-				if(end.terminal.offset != null) {
-					range.setEnd(endContainer, end.terminal.offset);
+				if(end!.terminal!.offset != null) {
+					range.setEnd(endContainer, end!.terminal!.offset);
 				} else {
 					range.setEnd(endContainer, 0);
 				}
 
 			} catch (e) {
-				missed = this.fixMiss(endSteps, cfi.end.terminal.offset, doc, needsIgnoring ? ignoreClass : null);
-				range.setEnd(missed.container, missed.offset);
+				missed = this.fixMiss(endSteps!, cfi.end!.terminal!.offset!, doc, needsIgnoring ? ignoreClass : null);
+				range.setEnd(missed!.container, missed!.offset);
 			}
 		}
 
@@ -999,7 +1038,7 @@ class EpubCFI {
 	 * @param {string} str
 	 * @returns {boolean}
 	 */
-	isCfiString(str) {
+	isCfiString(str: unknown): boolean {
 		if(typeof str === "string" &&
 			str.indexOf("epubcfi(") === 0 &&
 			str[str.length-1] === ")") {
@@ -1009,8 +1048,8 @@ class EpubCFI {
 		return false;
 	}
 
-	generateChapterComponent(_spineNodeIndex, _pos, id) {
-		var pos = parseInt(_pos),
+	generateChapterComponent(_spineNodeIndex: number, _pos: number | string, id?: string): string {
+		var pos = parseInt(_pos as string),
 				spineNodeIndex = (_spineNodeIndex + 1) * 2,
 				cfi = "/"+spineNodeIndex+"/";
 
@@ -1027,7 +1066,7 @@ class EpubCFI {
 	 * Collapse a CFI Range to a single CFI Position
 	 * @param {boolean} [toStart=false]
 	 */
-	collapse(toStart) {
+	collapse(toStart?: boolean): void {
 		if (!this.range) {
 			return;
 		}
@@ -1035,11 +1074,11 @@ class EpubCFI {
 		this.range = false;
 
 		if (toStart) {
-			this.path.steps = this.path.steps.concat(this.start.steps);
-			this.path.terminal = this.start.terminal;
+			this.path.steps = this.path.steps.concat(this.start!.steps);
+			this.path.terminal = this.start!.terminal;
 		} else {
-			this.path.steps = this.path.steps.concat(this.end.steps);
-			this.path.terminal = this.end.terminal;
+			this.path.steps = this.path.steps.concat(this.end!.steps);
+			this.path.terminal = this.end!.terminal;
 		}
 
 	}

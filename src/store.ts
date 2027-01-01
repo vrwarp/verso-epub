@@ -4,6 +4,13 @@ import mime from "./utils/mime";
 import Path from "./utils/path";
 import EventEmitter from "event-emitter";
 import localforage from "localforage";
+import type { EventEmitterMethods } from "./utils/types";
+import type Resources from "./resources";
+import type { Resolver } from "./resources";
+
+export type StoreRequest = (url: string, type?: string | null, withCredentials?: boolean, headers?: Record<string, string>) => Promise<unknown>;
+
+type LocalForageStore = ReturnType<typeof localforage.createInstance>;
 
 /**
  * Handles saving and requesting files from local storage
@@ -12,16 +19,25 @@ import localforage from "localforage";
  * @param {function} [requester]
  * @param {function} [resolver]
  */
-class Store {
+interface Store extends EventEmitterMethods {}
 
-	constructor(name, requester, resolver) {
+class Store {
+	declare urlCache: Record<string, string>;
+	declare storage: LocalForageStore;
+	declare name: string;
+	declare requester: StoreRequest;
+	declare resolver: Resolver;
+	declare online: boolean;
+	declare _status: ((event: Event) => void) | undefined;
+
+	constructor(name: string, requester?: StoreRequest, resolver?: Resolver) {
 		this.urlCache = {};
 
-		this.storage = undefined;
+		this.storage = undefined!;
 
 		this.name = name;
 		this.requester = requester || httpRequest;
-		this.resolver = resolver;
+		this.resolver = resolver!;
 
 		this.online = true;
 
@@ -35,13 +51,15 @@ class Store {
 	 * Requires localForage if it isn't there
 	 * @private
 	 */
-	checkRequirements(){
+	checkRequirements(): void {
 		try {
-			let store;
+			// TODO(types): inverted check; `store` stays undefined when localforage is loaded,
+			// so createInstance throws and the constructor always fails.
+			let store: typeof localforage | undefined;
 			if (typeof localforage === "undefined") {
 				store = localforage;
 			}
-			this.storage = store.createInstance({
+			this.storage = store!.createInstance({
 					name: this.name
 			});
 		} catch (e) {
@@ -53,19 +71,19 @@ class Store {
 	 * Add online and offline event listeners
 	 * @private
 	 */
-	addListeners() {
+	addListeners(): void {
 		this._status = this.status.bind(this);
-		window.addEventListener('online',  this._status);
-	  window.addEventListener('offline', this._status);
+		window.addEventListener('online',  this._status!);
+	  window.addEventListener('offline', this._status!);
 	}
 
 	/**
 	 * Remove online and offline event listeners
 	 * @private
 	 */
-	removeListeners() {
-		window.removeEventListener('online',  this._status);
-	  window.removeEventListener('offline', this._status);
+	removeListeners(): void {
+		window.removeEventListener('online',  this._status!);
+	  window.removeEventListener('offline', this._status!);
 		this._status = undefined;
 	}
 
@@ -73,7 +91,7 @@ class Store {
 	 * Update the online / offline status
 	 * @private
 	 */
-	status(event) {
+	status(event: Event): void {
 		let online = navigator.onLine;
 		this.online = online;
 		if (online) {
@@ -89,7 +107,7 @@ class Store {
 	 * @param  {boolean} [force] force resaving resources
 	 * @return {Promise<object>} store objects
 	 */
-	add(resources, force) {
+	add(resources: Resources, force?: boolean): Promise<unknown[]> {
 		let mapped = resources.resources.map((item) => {
 			let { href } = item;
 			let url = this.resolver(href);
@@ -117,7 +135,7 @@ class Store {
 	 * @param  {object} [headers]
 	 * @return {Promise<Blob>}
 	 */
-	put(url, withCredentials, headers) {
+	put(url: string, withCredentials?: boolean, headers?: Record<string, string>): Promise<unknown> {
 		let encodedUrl = window.encodeURIComponent(url);
 
 		return this.storage.getItem(encodedUrl).then((result) => {
@@ -138,7 +156,7 @@ class Store {
 	 * @param  {object} [headers]
 	 * @return {Promise<Blob | string | JSON | Document | XMLDocument>}
 	 */
-	request(url, type, withCredentials, headers){
+	request(url: string, type?: string | null, withCredentials?: boolean, headers?: Record<string, string>): Promise<unknown> {
 		if (this.online) {
 			// From network
 			return this.requester(url, type, withCredentials, headers).then((data) => {
@@ -159,9 +177,9 @@ class Store {
 	 * @param  {string} [type] specify the type of the returned result
 	 * @return {Promise<Blob | string | JSON | Document | XMLDocument>}
 	 */
-	retrieve(url, type) {
+	retrieve(url: string, type?: string | null): Promise<unknown> {
 		var deferred = new defer();
-		var response;
+		var response: Promise<Blob | string | undefined>;
 		var path = new Path(url);
 
 		// If type isn't set, determine it from the file extension
@@ -177,10 +195,10 @@ class Store {
 
 
 		return response.then((r) => {
-			var deferred = new defer();
+			var deferred = new defer<unknown>();
 			var result;
 			if (r) {
-				result = this.handleResponse(r, type);
+				result = this.handleResponse(r, type!);
 				deferred.resolve(result);
 			} else {
 				deferred.reject({
@@ -199,23 +217,23 @@ class Store {
 	 * @param  {string} [type]
 	 * @return {any} the parsed result
 	 */
-	handleResponse(response, type){
+	handleResponse(response: unknown, type?: string): unknown {
 		var r;
 
 		if(type == "json") {
-			r = JSON.parse(response);
+			r = JSON.parse(response as string);
 		}
 		else
-		if(isXml(type)) {
-			r = parse(response, "text/xml");
+		if(isXml(type!)) {
+			r = parse(response as string, "text/xml");
 		}
 		else
 		if(type == "xhtml") {
-			r = parse(response, "application/xhtml+xml");
+			r = parse(response as string, "application/xhtml+xml");
 		}
 		else
 		if(type == "html" || type == "htm") {
-			r = parse(response, "text/html");
+			r = parse(response as string, "text/html");
 		 } else {
 			 r = response;
 		 }
@@ -229,10 +247,10 @@ class Store {
 	 * @param  {string} [mimeType]
 	 * @return {Blob}
 	 */
-	getBlob(url, mimeType){
+	getBlob(url: string, mimeType?: string): Promise<Blob | undefined> {
 		let encodedUrl = window.encodeURIComponent(url);
 
-		return this.storage.getItem(encodedUrl).then(function(uint8array) {
+		return this.storage.getItem<BlobPart>(encodedUrl).then(function(uint8array) {
 			if(!uint8array) return;
 
 			mimeType = mimeType || mime.lookup(url);
@@ -248,13 +266,13 @@ class Store {
 	 * @param  {string} [mimeType]
 	 * @return {string}
 	 */
-	getText(url, mimeType){
+	getText(url: string, mimeType?: string): Promise<string | undefined> {
 		let encodedUrl = window.encodeURIComponent(url);
 
 		mimeType = mimeType || mime.lookup(url);
 
-		return this.storage.getItem(encodedUrl).then(function(uint8array) {
-			var deferred = new defer();
+		return this.storage.getItem<BlobPart>(encodedUrl).then(function(uint8array) {
+			var deferred = new defer<string>();
 			var reader = new FileReader();
 			var blob;
 
@@ -263,7 +281,7 @@ class Store {
 			blob = new Blob([uint8array], {type : mimeType});
 
 			reader.addEventListener("loadend", () => {
-				deferred.resolve(reader.result);
+				deferred.resolve(reader.result as string);
 			});
 
 			reader.readAsText(blob, mimeType);
@@ -278,13 +296,13 @@ class Store {
 	 * @param  {string} [mimeType]
 	 * @return {string} base64 encoded
 	 */
-	getBase64(url, mimeType){
+	getBase64(url: string, mimeType?: string): Promise<string | undefined> {
 		let encodedUrl = window.encodeURIComponent(url);
 
 		mimeType = mimeType || mime.lookup(url);
 
-		return this.storage.getItem(encodedUrl).then((uint8array) => {
-			var deferred = new defer();
+		return this.storage.getItem<BlobPart>(encodedUrl).then((uint8array) => {
+			var deferred = new defer<string>();
 			var reader = new FileReader();
 			var blob;
 
@@ -293,9 +311,9 @@ class Store {
 			blob = new Blob([uint8array], {type : mimeType});
 
 			reader.addEventListener("loadend", () => {
-				deferred.resolve(reader.result);
+				deferred.resolve(reader.result as string);
 			});
-			reader.readAsDataURL(blob, mimeType);
+			(reader as LegacyFileReader).readAsDataURL(blob, mimeType);
 
 			return deferred.promise;
 		});
@@ -307,11 +325,11 @@ class Store {
 	 * @param  {object} [options.base64] use base64 encoding or blob url
 	 * @return {Promise} url promise with Url string
 	 */
-	createUrl(url, options){
-		var deferred = new defer();
-		var _URL = window.URL || window.webkitURL || window.mozURL;
+	createUrl(url: string, options?: { base64?: boolean }): Promise<string> {
+		var deferred = new defer<string>();
+		var _URL = window.URL || window.webkitURL || (window as LegacyURLWindow).mozURL;
 		var tempUrl;
-		var response;
+		var response: Promise<unknown> | undefined;
 		var useBase64 = options && options.base64;
 
 		if(url in this.urlCache) {
@@ -323,7 +341,7 @@ class Store {
 			response = this.getBase64(url);
 
 			if (response) {
-				response.then(function(tempUrl) {
+				(response as Promise<string>).then(function(this: Store, tempUrl: string) {
 
 					this.urlCache[url] = tempUrl;
 					deferred.resolve(tempUrl);
@@ -337,7 +355,7 @@ class Store {
 			response = this.getBlob(url);
 
 			if (response) {
-				response.then(function(blob) {
+				(response as Promise<Blob>).then(function(this: Store, blob: Blob) {
 
 					tempUrl = _URL.createObjectURL(blob);
 					this.urlCache[url] = tempUrl;
@@ -363,14 +381,14 @@ class Store {
 	 * Revoke Temp Url for a archive item
 	 * @param  {string} url url of the item in the store
 	 */
-	revokeUrl(url){
-		var _URL = window.URL || window.webkitURL || window.mozURL;
+	revokeUrl(url: string): void {
+		var _URL = window.URL || window.webkitURL || (window as LegacyURLWindow).mozURL;
 		var fromCache = this.urlCache[url];
 		if(fromCache) _URL.revokeObjectURL(fromCache);
 	}
 
-	destroy() {
-		var _URL = window.URL || window.webkitURL || window.mozURL;
+	destroy(): void {
+		var _URL = window.URL || window.webkitURL || (window as LegacyURLWindow).mozURL;
 		for (let fromCache in this.urlCache) {
 			_URL.revokeObjectURL(fromCache);
 		}
@@ -380,5 +398,11 @@ class Store {
 }
 
 EventEmitter(Store.prototype);
+
+type LegacyURLWindow = Window & typeof globalThis & { mozURL?: typeof URL };
+
+interface LegacyFileReader extends FileReader {
+	readAsDataURL(blob: Blob, encoding?: string): void;
+}
 
 export default Store;

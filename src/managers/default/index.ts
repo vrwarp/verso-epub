@@ -6,9 +6,49 @@ import Queue from "../../utils/queue";
 import Stage from "../helpers/stage";
 import Views from "../helpers/views";
 import { EVENTS } from "../../utils/constants";
+import type Layout from "../../layout";
+import type Section from "../../section";
+import type Contents from "../../contents";
+import type { EventEmitterMethods } from "../../utils/types";
+import type {
+	ManagerOptions, ManagerSettings, RequestFunction, SizeObject, View, ViewBounds,
+	ViewConstructor, ViewLocation, ViewOffset, ViewSettings, ViewSizeChange
+} from "../types";
+
+interface DefaultViewManager extends EventEmitterMethods {}
 
 class DefaultViewManager {
-	constructor(options) {
+	declare name: string;
+	declare optsSettings: ManagerSettings;
+	declare View: ViewConstructor;
+	declare request: RequestFunction;
+	declare renditionQueue: Queue | undefined;
+	declare q: Queue;
+	declare settings: ManagerSettings;
+	declare viewSettings: ViewSettings;
+	declare rendered: boolean;
+	declare overflow: string | undefined;
+	declare stage: Stage;
+	declare container: HTMLDivElement;
+	declare views: Views;
+	declare layout: Layout;
+	declare mapping: Mapping;
+	declare location: ViewLocation[];
+	declare writingMode: string | undefined;
+	declare isPaginated: boolean;
+	declare ignore: boolean;
+	declare scrollTop: number;
+	declare scrollLeft: number;
+	declare winBounds: SizeObject;
+	declare _bounds: ViewBounds;
+	declare _stageSize: SizeObject | undefined;
+	declare orientationTimeout: number | undefined;
+	declare resizeTimeout: number | undefined;
+	declare afterScrolled: number | undefined;
+	declare _onScroll: (e?: Event) => void;
+	declare _onUnload: (e?: Event) => void;
+
+	constructor(options: ManagerOptions) {
 
 		this.name = "default";
 		this.optsSettings = options.settings;
@@ -29,7 +69,7 @@ class DefaultViewManager {
 			fullsize: undefined,
 			allowScriptedContent: false,
 			allowPopups: false
-		});
+		}) as ManagerSettings;
 
 		extend(this.settings, options.settings || {});
 
@@ -50,7 +90,7 @@ class DefaultViewManager {
 
 	}
 
-	render(element, size){
+	render(element: HTMLElement, size: { width?: number | string, height?: number | string }){
 		let tag = element.tagName;
 
 		if (typeof this.settings.fullsize === "undefined" &&
@@ -64,7 +104,7 @@ class DefaultViewManager {
 			this.overflow = this.settings.overflow;
 		}
 
-		this.settings.size = size;
+		this.settings.size = size as SizeObject;
 
 		this.settings.rtlScrollType = scrollType();
 
@@ -114,10 +154,11 @@ class DefaultViewManager {
 
 	}
 
+	addEventListeners(stage?: unknown): void;
 	addEventListeners(){
-		var scroller;
+		var scroller: HTMLElement | Window;
 
-		this._onUnload = function(e){
+		this._onUnload = function(this: DefaultViewManager, e?: Event){
 			this.destroy();
 		}.bind(this);
 
@@ -134,7 +175,7 @@ class DefaultViewManager {
 	}
 
 	removeEventListeners(){
-		var scroller;
+		var scroller: HTMLElement | Window;
 
 		if(!this.settings.fullsize) {
 			scroller = this.container;
@@ -143,10 +184,10 @@ class DefaultViewManager {
 		}
 
 		scroller.removeEventListener("scroll", this._onScroll);
-		this._onScroll = undefined;
+		this._onScroll = undefined!;
 
 		window.removeEventListener("unload", this._onUnload);
-    	this._onUnload = undefined;
+    	this._onUnload = undefined!;
 	}
 
 	destroy(){
@@ -173,7 +214,7 @@ class DefaultViewManager {
 		*/
 	}
 
-	onOrientationChange(e) {
+	onOrientationChange(e?: Event) {
 		let {orientation} = window;
 
 		if(this.optsSettings.resizeOnOrientationChange) {
@@ -186,7 +227,7 @@ class DefaultViewManager {
 		// happens in window.resize event. Adding a timeout for correct
 		// measurement. See https://github.com/ampproject/amphtml/issues/8479
 		clearTimeout(this.orientationTimeout);
-		this.orientationTimeout = setTimeout(function(){
+		this.orientationTimeout = setTimeout(function(this: DefaultViewManager){
 			this.orientationTimeout = undefined;
 
 			if(this.optsSettings.resizeOnOrientationChange) {
@@ -198,11 +239,11 @@ class DefaultViewManager {
 
 	}
 
-	onResized(e) {
+	onResized(e?: Event) {
 		this.resize();
 	}
 
-	resize(width, height, epubcfi){
+	resize(width?: number | string | null, height?: number | string | null, epubcfi?: string){
 		let stageSize = this.stage.size(width, height);
 
 		// For Safari, wait for orientation to catch up
@@ -241,12 +282,12 @@ class DefaultViewManager {
 		}, epubcfi);
 	}
 
-	createView(section, forceRight) {
+	createView(section: Section, forceRight?: boolean) {
 		return new this.View(section, extend(this.viewSettings, { forceRight }) );
 	}
 
-	handleNextPrePaginated(forceRight, section, action) {
-		let next;
+	handleNextPrePaginated(forceRight: boolean, section: Section, action: (this: this, section: Section) => Promise<View> | View) {
+		let next: Section | undefined;
 
 		if (this.layout.name === "pre-paginated" && this.layout.divisor > 1) {
 			if (forceRight || section.index === 0) {
@@ -260,9 +301,9 @@ class DefaultViewManager {
 		}
 	}
 
-	display(section, target){
+	display(section: Section, target?: string | number): Promise<unknown> {
 
-		var displaying = new defer();
+		var displaying = new defer<void>();
 		var displayed = displaying.promise;
 
 		// Check if moving to target is needed
@@ -285,7 +326,7 @@ class DefaultViewManager {
 			}
 
 			if(target) {
-				let offset = visible.locationOf(target);
+				let offset = visible.locationOf(target as string);
 				let width = visible.width();
 				this.moveTo(offset, width);
 			}
@@ -302,23 +343,23 @@ class DefaultViewManager {
 			forceRight = true;
 		}
 
-		this.add(section, forceRight)
-			.then(function(view){
+		(this.add(section, forceRight) as Promise<View>)
+			.then(function(this: DefaultViewManager, view: View){
 
 				// Move to correct place within the section, if needed
 				if(target) {
-					let offset = view.locationOf(target);
+					let offset = view.locationOf(target as string);
 					let width = view.width();
 					this.moveTo(offset, width);
 				}
 
-			}.bind(this), (err) => {
+			}.bind(this), (err: unknown) => {
 				displaying.reject(err);
 			})
-			.then(function(){
+			.then(function(this: DefaultViewManager){
 				return this.handleNextPrePaginated(forceRight, section, this.add);
 			}.bind(this))
-			.then(function(){
+			.then(function(this: DefaultViewManager){
 
 				this.views.show();
 
@@ -334,15 +375,15 @@ class DefaultViewManager {
 		return displayed;
 	}
 
-	afterDisplayed(view){
+	afterDisplayed(view: View){
 		this.emit(EVENTS.MANAGERS.ADDED, view);
 	}
 
-	afterResized(view){
+	afterResized(view: View){
 		this.emit(EVENTS.MANAGERS.RESIZE, view.section);
 	}
 
-	moveTo(offset, width){
+	moveTo(offset: ViewOffset, width?: number){
 		var distX = 0,
 				distY = 0;
 
@@ -368,12 +409,12 @@ class DefaultViewManager {
 				before `Math.floor`
 			*/
 			distX = distX + this.layout.delta
-			distX = distX - width
+			distX = distX - width!
 		}
 		this.scrollTo(distX, distY, true);
 	}
 
-	add(section, forceRight){
+	add(section: Section, forceRight?: boolean): Promise<View> | View {
 		var view = this.createView(section, forceRight);
 
 		this.views.append(view);
@@ -382,39 +423,39 @@ class DefaultViewManager {
 		view.onDisplayed = this.afterDisplayed.bind(this);
 		view.onResize = this.afterResized.bind(this);
 
-		view.on(EVENTS.VIEWS.AXIS, (axis) => {
+		view.on(EVENTS.VIEWS.AXIS, (axis: string) => {
 			this.updateAxis(axis);
 		});
 
-		view.on(EVENTS.VIEWS.WRITING_MODE, (mode) => {
+		view.on(EVENTS.VIEWS.WRITING_MODE, (mode: string) => {
 			this.updateWritingMode(mode);
 		});
 
 		return view.display(this.request);
 	}
 
-	append(section, forceRight){
+	append(section: Section, forceRight?: boolean): Promise<View> | View {
 		var view = this.createView(section, forceRight);
 		this.views.append(view);
 
 		view.onDisplayed = this.afterDisplayed.bind(this);
 		view.onResize = this.afterResized.bind(this);
 
-		view.on(EVENTS.VIEWS.AXIS, (axis) => {
+		view.on(EVENTS.VIEWS.AXIS, (axis: string) => {
 			this.updateAxis(axis);
 		});
 
-		view.on(EVENTS.VIEWS.WRITING_MODE, (mode) => {
+		view.on(EVENTS.VIEWS.WRITING_MODE, (mode: string) => {
 			this.updateWritingMode(mode);
 		});
 
 		return view.display(this.request);
 	}
 
-	prepend(section, forceRight){
+	prepend(section: Section, forceRight?: boolean): Promise<View> | View {
 		var view = this.createView(section, forceRight);
 
-		view.on(EVENTS.VIEWS.RESIZED, (bounds) => {
+		view.on(EVENTS.VIEWS.RESIZED, (bounds: ViewSizeChange) => {
 			this.counter(bounds);
 		});
 
@@ -423,18 +464,18 @@ class DefaultViewManager {
 		view.onDisplayed = this.afterDisplayed.bind(this);
 		view.onResize = this.afterResized.bind(this);
 
-		view.on(EVENTS.VIEWS.AXIS, (axis) => {
+		view.on(EVENTS.VIEWS.AXIS, (axis: string) => {
 			this.updateAxis(axis);
 		});
 
-		view.on(EVENTS.VIEWS.WRITING_MODE, (mode) => {
+		view.on(EVENTS.VIEWS.WRITING_MODE, (mode: string) => {
 			this.updateWritingMode(mode);
 		});
 
 		return view.display(this.request);
 	}
 
-	counter(bounds){
+	counter(bounds: ViewSizeChange){
 		if(this.settings.axis === "vertical") {
 			this.scrollBy(0, bounds.heightDelta, true);
 		} else {
@@ -453,9 +494,9 @@ class DefaultViewManager {
 	//
 	// };
 
-	next(){
-		var next;
-		var left;
+	next(): Promise<void> | void {
+		var next: Section | undefined;
+		var left: number;
 
 		let dir = this.settings.direction;
 
@@ -520,13 +561,13 @@ class DefaultViewManager {
 				forceRight = true;
 			}
 
-			return this.append(next, forceRight)
-				.then(function(){
-					return this.handleNextPrePaginated(forceRight, next, this.append);
-				}.bind(this), (err) => {
+			return (this.append(next, forceRight) as Promise<View>)
+				.then(function(this: DefaultViewManager){
+					return this.handleNextPrePaginated(forceRight, next!, this.append);
+				}.bind(this), (err: unknown) => {
 					return err;
 				})
-				.then(function(){
+				.then(function(this: DefaultViewManager){
 
 					// Reset position to start for scrolled-doc vertical-rl in default mode
 					if (!this.isPaginated &&
@@ -543,9 +584,9 @@ class DefaultViewManager {
 
 	}
 
-	prev(){
-		var prev;
-		var left;
+	prev(): Promise<void> | void {
+		var prev: Section | undefined;
+		var left: number;
 		let dir = this.settings.direction;
 
 		if(!this.views.length) return;
@@ -613,19 +654,19 @@ class DefaultViewManager {
 				forceRight = true;
 			}
 
-			return this.prepend(prev, forceRight)
-				.then(function(){
-					var left;
+			return (this.prepend(prev, forceRight) as Promise<View>)
+				.then(function(this: DefaultViewManager){
+					var left: Section | undefined;
 					if (this.layout.name === "pre-paginated" && this.layout.divisor > 1) {
-						left = prev.prev();
+						left = prev!.prev();
 						if (left) {
 							return this.prepend(left);
 						}
 					}
-				}.bind(this), (err) => {
+				}.bind(this), (err: unknown) => {
 					return err;
 				})
-				.then(function(){
+				.then(function(this: DefaultViewManager){
 					if(this.isPaginated && this.settings.axis === "horizontal") {
 						if (this.settings.direction === "rtl") {
 							if (this.settings.rtlScrollType === "default"){
@@ -663,7 +704,7 @@ class DefaultViewManager {
 		}
 	}
 
-	currentLocation(){
+	currentLocation(): ViewLocation[] {
 		this.updateLayout();
 		if (this.isPaginated && this.settings.axis === "horizontal") {
 			this.location = this.paginatedLocation();
@@ -694,10 +735,10 @@ class DefaultViewManager {
 			let width = view.width();
 			let height = view.height();
 
-			let startPos;
-			let endPos;
-			let stopPos;
-			let totalPages;
+			let startPos: number;
+			let endPos: number;
+			let stopPos: number;
+			let totalPages: number;
 
 			if (vertical) {
 				startPos = offset + container.top - position.top + used;
@@ -712,7 +753,7 @@ class DefaultViewManager {
 			}
 
 			let currPage = Math.ceil(startPos / stopPos);
-			let pages = [];
+			let pages: number[] = [];
 			let endPage = Math.ceil(endPos / stopPos);
 
 			// Reverse page counts for horizontal rtl
@@ -755,14 +796,14 @@ class DefaultViewManager {
 
 		let sections = visible.map((view) => {
 			let {index, href} = view.section;
-			let offset;
+			let offset: number;
 			let position = view.position();
 			let width = view.width();
 
 			// Find mapping
-			let start;
-			let end;
-			let pageWidth;
+			let start: number;
+			let end: number;
+			let pageWidth: number;
 
 			if (this.settings.direction === "rtl") {
 				offset = container.right - left;
@@ -782,7 +823,7 @@ class DefaultViewManager {
 
 			let totalPages = this.layout.count(width).pages;
 			let startPage = Math.floor(start / this.layout.pageWidth);
-			let pages = [];
+			let pages: number[] = [];
 			let endPage = Math.floor(end / this.layout.pageWidth);
 			
 			// start page should not be negative
@@ -816,7 +857,7 @@ class DefaultViewManager {
 		return sections;
 	}
 
-	isVisible(view, offsetPrev, offsetNext, _container){
+	isVisible(view: View, offsetPrev: number, offsetNext: number, _container?: ViewBounds){
 		var position = view.position();
 		var container = _container || this.bounds();
 
@@ -841,9 +882,9 @@ class DefaultViewManager {
 		var container = this.bounds();
 		var views = this.views.displayed();
 		var viewsLength = views.length;
-		var visible = [];
-		var isVisible;
-		var view;
+		var visible: View[] = [];
+		var isVisible: boolean;
+		var view: View;
 
 		for (var i = 0; i < viewsLength; i++) {
 			view = views[i];
@@ -857,7 +898,7 @@ class DefaultViewManager {
 		return visible;
 	}
 
-	scrollBy(x, y, silent){
+	scrollBy(x: number, y: number, silent?: boolean){
 		let dir = this.settings.direction === "rtl" ? -1 : 1;
 
 		if(silent) {
@@ -870,10 +911,10 @@ class DefaultViewManager {
 		} else {
 			window.scrollBy(x * dir, y * dir);
 		}
-		this.scrolled = true;
+		(this as unknown as { scrolled: boolean }).scrolled = true;
 	}
 
-	scrollTo(x, y, silent){
+	scrollTo(x: number, y: number, silent?: boolean){
 		if(silent) {
 			this.ignore = true;
 		}
@@ -884,12 +925,12 @@ class DefaultViewManager {
 		} else {
 			window.scrollTo(x,y);
 		}
-		this.scrolled = true;
+		(this as unknown as { scrolled: boolean }).scrolled = true;
 	}
 
 	onScroll(){
-		let scrollTop;
-		let scrollLeft;
+		let scrollTop: number;
+		let scrollLeft: number;
 
 		if(!this.settings.fullsize) {
 			scrollTop = this.container.scrollTop;
@@ -909,7 +950,7 @@ class DefaultViewManager {
 			});
 
 			clearTimeout(this.afterScrolled);
-			this.afterScrolled = setTimeout(function () {
+			this.afterScrolled = setTimeout(function (this: DefaultViewManager) {
 				this.emit(EVENTS.MANAGERS.SCROLLED, {
 					top: this.scrollTop,
 					left: this.scrollLeft
@@ -925,14 +966,14 @@ class DefaultViewManager {
 	}
 
 	bounds() {
-		var bounds;
+		var bounds: ViewBounds;
 
 		bounds = this.stage.bounds();
 
 		return bounds;
 	}
 
-	applyLayout(layout) {
+	applyLayout(layout: Layout) {
 
 		this.layout = layout;
 		this.updateLayout();
@@ -973,7 +1014,7 @@ class DefaultViewManager {
 		this.setLayout(this.layout);
 	}
 
-	setLayout(layout){
+	setLayout(layout: Layout){
 
 		this.viewSettings.layout = layout;
 
@@ -991,11 +1032,11 @@ class DefaultViewManager {
 
 	}
 
-	updateWritingMode(mode) {
+	updateWritingMode(mode: string) {
 		this.writingMode = mode;
 	}
 
-	updateAxis(axis, forceUpdate){
+	updateAxis(axis: string, forceUpdate?: boolean){
 
 		if (!forceUpdate && axis === this.settings.axis) {
 			return;
@@ -1020,7 +1061,7 @@ class DefaultViewManager {
 		}
 	}
 
-	updateFlow(flow, defaultScrolledOverflow="auto"){
+	updateFlow(flow: string, defaultScrolledOverflow="auto"){
 		let isPaginated = (flow === "paginated" || flow === "auto");
 
 		this.isPaginated = isPaginated;
@@ -1048,7 +1089,7 @@ class DefaultViewManager {
 	}
 
 	getContents(){
-		var contents = [];
+		var contents: Contents[] = [];
 		if (!this.views) {
 			return contents;
 		}

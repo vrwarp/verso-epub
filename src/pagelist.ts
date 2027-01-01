@@ -7,12 +7,29 @@ import {
 	locationOf
 } from "./utils/core";
 
+export interface PageListItem {
+	href: string;
+	page: number;
+	cfi?: string | false;
+	packageUrl?: string;
+}
+
 /**
  * Page List Parser
  * @param {document} [xml]
  */
 class PageList {
-	constructor(xml) {
+	declare pages: number[];
+	declare locations: string[];
+	declare epubcfi: EpubCFI;
+	declare firstPage: number;
+	declare lastPage: number;
+	declare totalPages: number;
+	declare toc: undefined;
+	declare ncx: undefined;
+	declare pageList?: PageListItem[];
+
+	constructor(xml?: Document) {
 		this.pages = [];
 		this.locations = [];
 		this.epubcfi = new EpubCFI();
@@ -37,7 +54,7 @@ class PageList {
 	 * Parse PageList Xml
 	 * @param  {document} xml
 	 */
-	parse(xml) {
+	parse(xml: Document): PageListItem[] | undefined {
 		var html = qs(xml, "html");
 		var ncx = qs(xml, "ncx");
 
@@ -55,12 +72,12 @@ class PageList {
 	 * @param  {node} navHtml
 	 * @return {PageList.item[]} list
 	 */
-	parseNav(navHtml){
+	parseNav(navHtml: Document): PageListItem[] {
 		var navElement = querySelectorByType(navHtml, "nav", "page-list");
 		var navItems = navElement ? qsa(navElement, "li") : [];
 		var length = navItems.length;
 		var i;
-		var list = [];
+		var list: PageListItem[] = [];
 		var item;
 
 		if(!navItems || length === 0) return list;
@@ -73,8 +90,8 @@ class PageList {
 		return list;
 	}
 
-	parseNcx(navXml) {
-		var list = [];
+	parseNcx(navXml: Document): PageListItem[] {
+		var list: PageListItem[] = [];
 		var i = 0;
 		var item;
 		var pageList;
@@ -99,13 +116,13 @@ class PageList {
 		return list;
 	}
 
-	ncxItem(item) {
-		var navLabel = qs(item, "navLabel");
-		var navLabelText = qs(navLabel, "text");
-		var pageText = navLabelText.textContent;
-		var content = qs(item, "content");
+	ncxItem(item: Element): PageListItem {
+		var navLabel = qs(item, "navLabel")!;
+		var navLabelText = qs(navLabel, "text")!;
+		var pageText = navLabelText.textContent!;
+		var content = qs(item, "content")!;
 
-		var href = content.getAttribute("src");
+		var href = content.getAttribute("src")!;
 		var page = parseInt(pageText, 10);
 
 		return {
@@ -120,15 +137,15 @@ class PageList {
 	 * @param  {node} item
 	 * @return {object} pageListItem
 	 */
-	item(item){
-		var content = qs(item, "a"),
+	item(item: Element): PageListItem {
+		var content = qs(item, "a")!,
 				href = content.getAttribute("href") || "",
 				text = content.textContent || "",
 				page = parseInt(text),
 				isCfi = href.indexOf("epubcfi"),
-				split,
-				packageUrl,
-				cfi;
+				split: string[],
+				packageUrl: string,
+				cfi: string | false;
 
 		if(isCfi != -1) {
 			split = href.split("#");
@@ -153,15 +170,15 @@ class PageList {
 	 * @private
 	 * @param  {array} pageList
 	 */
-	process(pageList){
-		pageList.forEach(function(item){
+	process(pageList: PageListItem[]): void {
+		pageList.forEach(function(this: PageList, item: PageListItem){
 			this.pages.push(item.page);
 			if (item.cfi) {
 				this.locations.push(item.cfi);
 			}
 		}, this);
-		this.firstPage = parseInt(this.pages[0]);
-		this.lastPage = parseInt(this.pages[this.pages.length-1]);
+		this.firstPage = parseInt(this.pages[0] as unknown as string);
+		this.lastPage = parseInt(this.pages[this.pages.length-1] as unknown as string);
 		this.totalPages = this.lastPage - this.firstPage;
 	}
 
@@ -170,7 +187,7 @@ class PageList {
 	 * @param  {string} cfi EpubCFI String
 	 * @return {number} page
 	 */
-	pageFromCfi(cfi){
+	pageFromCfi(cfi: string): number {
 		var pg = -1;
 
 		// Check if the pageList has not been set yet
@@ -208,8 +225,8 @@ class PageList {
 	 * @param  {string | number} pg
 	 * @return {string} cfi
 	 */
-	cfiFromPage(pg){
-		var cfi = -1;
+	cfiFromPage(pg: string | number): string | -1 {
+		var cfi: string | -1 = -1;
 		// check that pg is an int
 		if(typeof pg != "number"){
 			pg = parseInt(pg);
@@ -230,7 +247,7 @@ class PageList {
 	 * @param  {number} percent
 	 * @return {number} page
 	 */
-	pageFromPercentage(percent){
+	pageFromPercentage(percent: number): number {
 		var pg = Math.round(this.totalPages * percent);
 		return pg;
 	}
@@ -240,7 +257,7 @@ class PageList {
 	 * @param  {number} pg the page
 	 * @return {number} percentage
 	 */
-	percentageFromPage(pg){
+	percentageFromPage(pg: number): number {
 		var percentage = (pg - this.firstPage) / this.totalPages;
 		return Math.round(percentage * 1000) / 1000;
 	}
@@ -250,7 +267,7 @@ class PageList {
 	 * @param  {string} cfi EpubCFI String
 	 * @return {number} percentage
 	 */
-	percentageFromCfi(cfi){
+	percentageFromCfi(cfi: string): number {
 		var pg = this.pageFromCfi(cfi);
 		var percentage = this.percentageFromPage(pg);
 		return percentage;
@@ -259,10 +276,10 @@ class PageList {
 	/**
 	 * Destroy
 	 */
-	destroy() {
-		this.pages = undefined;
-		this.locations = undefined;
-		this.epubcfi = undefined;
+	destroy(): void {
+		this.pages = undefined!;
+		this.locations = undefined!;
+		this.epubcfi = undefined!;
 
 		this.pageList = undefined;
 

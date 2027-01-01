@@ -3,9 +3,47 @@ import {extend, borders, uuid, isNumber, bounds, defer, qs, parse} from "../../u
 import EpubCFI from "../../epubcfi";
 import Contents from "../../contents";
 import { EVENTS } from "../../utils/constants";
+import type Layout from "../../layout";
+import type Section from "../../section";
+import type { EventEmitterMethods } from "../../utils/types";
+import type { RequestFunction, SizeObject, ViewSettings, ViewSizeChange } from "../types";
+
+interface InlineView extends EventEmitterMethods {}
 
 class InlineView {
-	constructor(section, options) {
+	declare settings: ViewSettings;
+	declare id: string;
+	declare section: Section;
+	declare index: number;
+	declare element: HTMLElement;
+	declare added: boolean;
+	declare displayed: boolean;
+	declare rendered: boolean;
+	declare width: number;
+	declare height: number;
+	declare fixedWidth: number;
+	declare fixedHeight: number;
+	declare epubcfi: EpubCFI;
+	declare layout: Layout;
+	declare frame: HTMLDivElement;
+	declare resizing: boolean;
+	declare rendering: boolean;
+	declare stopExpanding: boolean;
+	declare contents: Contents;
+	declare window: Window;
+	declare document: Document;
+	declare elementBounds: SizeObject;
+	declare prevBounds: SizeObject;
+	declare lockedWidth: number;
+	declare lockedHeight: number;
+	declare _width: number;
+	declare _height: number;
+	declare _textWidth: number | null;
+	declare _textHeight: number | null;
+	declare _expanding: boolean;
+	declare _needsReframe: boolean;
+
+	constructor(section: Section, options?: Partial<ViewSettings>) {
 		this.settings = extend({
 			ignoreClass : "",
 			axis: "vertical",
@@ -13,7 +51,7 @@ class InlineView {
 			height: 0,
 			layout: undefined,
 			globalLayoutProperties: {},
-		}, options || {});
+		}, options || {}) as ViewSettings;
 
 		this.id = "epubjs-view:" + uuid();
 		this.section = section;
@@ -40,7 +78,7 @@ class InlineView {
 
 	}
 
-	container(axis) {
+	container(axis?: string) {
 		var element = document.createElement("div");
 
 		element.classList.add("epub-view");
@@ -71,7 +109,8 @@ class InlineView {
 		}
 
 		if(!this.element) {
-			this.element = this.createContainer();
+			// TODO(types): createContainer() does not exist; unreachable unless element was cleared
+			this.element = (this as unknown as { createContainer(): HTMLElement }).createContainer();
 		}
 
 		this.frame = document.createElement("div");
@@ -105,7 +144,7 @@ class InlineView {
 		return this.frame;
 	}
 
-	render(request, show) {
+	render(request?: RequestFunction, show?: boolean) {
 
 		// view.onLayout = this.layout.format.bind(this.layout);
 		this.create();
@@ -115,13 +154,13 @@ class InlineView {
 
 		// Render Chain
 		return this.section.render(request)
-			.then(function(contents){
+			.then(function(this: InlineView, contents: string){
 				return this.load(contents);
 			}.bind(this))
 			// .then(function(doc){
 			// 	return this.hooks.content.trigger(view, this);
 			// }.bind(this))
-			.then(function(){
+			.then(function(this: InlineView){
 				// this.settings.layout.format(view.contents);
 				// return this.hooks.layout.trigger(view, this);
 			}.bind(this))
@@ -131,7 +170,7 @@ class InlineView {
 			// .then(function(){
 			// 	return this.hooks.render.trigger(view, this);
 			// }.bind(this))
-			.then(function(){
+			.then(function(this: InlineView){
 
 				// apply the layout function to the contents
 				this.settings.layout.format(this.contents);
@@ -152,14 +191,14 @@ class InlineView {
 				this.emit(EVENTS.VIEWS.RENDERED, this.section);
 
 			}.bind(this))
-			.catch(function(e){
+			.catch(function(this: InlineView, e: unknown){
 				this.emit(EVENTS.VIEWS.LOAD_ERROR, e);
 			}.bind(this));
 
 	}
 
 	// Determine locks base on settings
-	size(_width, _height) {
+	size(_width?: number, _height?: number) {
 		var width = _width || this.settings.width;
 		var height = _height || this.settings.height;
 
@@ -175,7 +214,7 @@ class InlineView {
 	}
 
 	// Lock an axis to element dimensions, taking borders into account
-	lock(what, width, height) {
+	lock(what: string, width: number, height: number) {
 		var elBorders = borders(this.element);
 		var iframeBorders;
 
@@ -208,11 +247,11 @@ class InlineView {
 	}
 
 	// Resize a single axis based on content dimensions
-	expand(force) {
+	expand(force?: boolean) {
 		var width = this.lockedWidth;
 		var height = this.lockedHeight;
 
-		var textWidth, textHeight;
+		var textWidth: number | undefined, textHeight: number | undefined;
 
 		if(!this.frame || this._expanding) return;
 
@@ -235,27 +274,27 @@ class InlineView {
 		this._expanding = false;
 	}
 
-	contentWidth(min) {
+	contentWidth(min?: number) {
 		return this.frame.scrollWidth;
 	}
 
-	contentHeight(min) {
+	contentHeight(min?: number) {
 		return this.frame.scrollHeight;
 	}
 
 
-	resize(width, height) {
+	resize(width: number | false, height: number | false) {
 
 		if(!this.frame) return;
 
 		if(isNumber(width)){
 			this.frame.style.width = width + "px";
-			this._width = width;
+			this._width = width as number;
 		}
 
 		if(isNumber(height)){
 			this.frame.style.height = height + "px";
-			this._height = height;
+			this._height = height as number;
 		}
 
 		this.prevBounds = this.elementBounds;
@@ -276,8 +315,8 @@ class InlineView {
 	}
 
 
-	load(contents) {
-		var loading = new defer();
+	load(contents: string) {
+		var loading = new defer<Contents>();
 		var loaded = loading.promise;
 		var doc = parse(contents, "text/html");
 		var body = qs(doc, "body");
@@ -298,10 +337,10 @@ class InlineView {
 				}
 			}.bind(this));
 		*/
-		this.frame.innerHTML = body.innerHTML;
+		this.frame.innerHTML = body!.innerHTML;
 
 		this.document = this.frame.ownerDocument;
-		this.window = this.document.defaultView;
+		this.window = this.document.defaultView!;
 
 		this.contents = new Contents(this.document, this.frame);
 
@@ -313,7 +352,7 @@ class InlineView {
 		return loaded;
 	}
 
-	setLayout(layout) {
+	setLayout(layout: Layout) {
 		this.layout = layout;
 	}
 
@@ -328,16 +367,16 @@ class InlineView {
 		//TODO: Add content listeners for expanding
 	}
 
-	removeListeners(layoutFunc) {
+	removeListeners(layoutFunc?: unknown) {
 		//TODO: remove content listeners for expanding
 	}
 
-	display(request) {
-		var displayed = new defer();
+	display(request?: RequestFunction) {
+		var displayed = new defer<InlineView>();
 
 		if (!this.displayed) {
 
-			this.render(request).then(function () {
+			this.render(request).then(function (this: InlineView) {
 
 				this.emit(EVENTS.VIEWS.DISPLAYED, this);
 				this.onDisplayed(this);
@@ -380,7 +419,7 @@ class InlineView {
 		return this.element.getBoundingClientRect();
 	}
 
-	locationOf(target) {
+	locationOf(target: string) {
 		var parentPos = this.frame.getBoundingClientRect();
 		var targetPos = this.contents.locationOf(target, this.settings.ignoreClass);
 
@@ -390,11 +429,11 @@ class InlineView {
 		};
 	}
 
-	onDisplayed(view) {
+	onDisplayed(view: InlineView) {
 		// Stub, override with a custom functions
 	}
 
-	onResize(view, e) {
+	onResize(view: InlineView, e?: ViewSizeChange) {
 		// Stub, override with a custom functions
 	}
 
@@ -415,12 +454,12 @@ class InlineView {
 			this.stopExpanding = true;
 			this.element.removeChild(this.frame);
 			this.displayed = false;
-			this.frame = null;
+			this.frame = null!;
 
 			this._textWidth = null;
 			this._textHeight = null;
-			this._width = null;
-			this._height = null;
+			this._width = null!;
+			this._height = null!;
 		}
 		// this.element.style.height = "0px";
 		// this.element.style.width = "0px";

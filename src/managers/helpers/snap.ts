@@ -1,45 +1,80 @@
 import {extend, defer, requestAnimationFrame, prefixed} from "../../utils/core";
 import { EVENTS, DOM_EVENTS } from "../../utils/constants";
 import EventEmitter from "event-emitter";
+import type Contents from "../../contents";
+import type Layout from "../../layout";
+import type DefaultViewManager from "../default";
+import type { SnapOptions, View } from "../types";
+import type { EventEmitterMethods } from "../../utils/types";
+
+declare const DocumentTouch: { new (): unknown };
+
+interface Snap extends EventEmitterMethods {}
 
 // easing equations from https://github.com/danro/easing-js/blob/master/easing.js
 const PI_D2 = (Math.PI / 2);
 const EASING_EQUATIONS = {
-		easeOutSine: function (pos) {
+		easeOutSine: function (pos: number) {
 				return Math.sin(pos * PI_D2);
 		},
-		easeInOutSine: function (pos) {
+		easeInOutSine: function (pos: number) {
 				return (-0.5 * (Math.cos(Math.PI * pos) - 1));
 		},
-		easeInOutQuint: function (pos) {
+		easeInOutQuint: function (pos: number) {
 				if ((pos /= 0.5) < 1) {
 						return 0.5 * Math.pow(pos, 5);
 				}
 				return 0.5 * (Math.pow((pos - 2), 5) + 2);
 		},
-		easeInCubic: function(pos) {
+		easeInCubic: function(pos: number) {
 			return Math.pow(pos, 3);
   	}
 };
 
 class Snap {
-	constructor(manager, options) {
+	declare settings: Required<SnapOptions>;
+	declare manager: DefaultViewManager;
+	declare layout: Layout;
+	declare fullsize: boolean | undefined;
+	declare element: HTMLElement;
+	declare scroller: HTMLElement | Window;
+	declare isVertical: boolean;
+	declare touchCanceler: boolean;
+	declare resizeCanceler: boolean;
+	declare snapping: boolean;
+	declare scrollLeft: number;
+	declare scrollTop: number;
+	declare startTouchX: number | undefined;
+	declare startTouchY: number | undefined;
+	declare startTime: number | undefined;
+	declare endTouchX: number | undefined;
+	declare endTouchY: number | undefined;
+	declare endTime: number | undefined;
+	declare _onResize: (e?: Event) => void;
+	declare _onScroll: (e?: Event) => void;
+	declare _onTouchStart: (e: TouchEvent) => void;
+	declare _onTouchMove: (e: TouchEvent) => void;
+	declare _onTouchEnd: (e?: TouchEvent) => void;
+	declare _afterDisplayed: (view: View) => void;
+
+	constructor(manager: DefaultViewManager, options?: SnapOptions | false) {
 
 		this.settings = extend({
 			duration: 80,
 			minVelocity: 0.2,
 			minDistance: 10,
 			easing: EASING_EQUATIONS['easeInCubic']
-		}, options || {});
+		}, options || {}) as Required<SnapOptions>;
 
-		this.supportsTouch = this.supportsTouch();
+		// The result replaces the method of the same name: from here on it is a boolean
+		(this as unknown as { supportsTouch: boolean }).supportsTouch = this.supportsTouch();
 
-		if (this.supportsTouch) {
+		if (this.supportsTouch as unknown as boolean) {
 			this.setup(manager);
 		}
 	}
 
-	setup(manager) {
+	setup(manager: DefaultViewManager) {
 		this.manager = manager;
 
 		this.layout = this.manager.layout;
@@ -52,7 +87,7 @@ class Snap {
 		} else {
 			this.element = this.manager.stage.container;
 			this.scroller = this.element;
-			this.element.style["WebkitOverflowScrolling"] = "touch";
+			(this.element.style as CSSStyleDeclaration & { WebkitOverflowScrolling?: string })["WebkitOverflowScrolling"] = "touch";
 		}
 
 		// this.overflow = this.manager.overflow;
@@ -87,7 +122,7 @@ class Snap {
 	}
 
 	supportsTouch() {
-		if (('ontouchstart' in window) || window.DocumentTouch && document instanceof DocumentTouch) {
+		if (('ontouchstart' in window) || (window as Window & { DocumentTouch?: unknown }).DocumentTouch && document instanceof DocumentTouch) {
 			return true;
 		}
 
@@ -110,15 +145,15 @@ class Snap {
 		this.scroller.addEventListener('scroll', this._onScroll);
 
 		this._onTouchStart = this.onTouchStart.bind(this);
-		this.scroller.addEventListener('touchstart', this._onTouchStart, { passive: true });
+		this.scroller.addEventListener('touchstart', this._onTouchStart as EventListener, { passive: true });
 		this.on('touchstart', this._onTouchStart);
 
 		this._onTouchMove = this.onTouchMove.bind(this);
-		this.scroller.addEventListener('touchmove', this._onTouchMove, { passive: true });
+		this.scroller.addEventListener('touchmove', this._onTouchMove as EventListener, { passive: true });
 		this.on('touchmove', this._onTouchMove);
 
 		this._onTouchEnd = this.onTouchEnd.bind(this);
-		this.scroller.addEventListener('touchend', this._onTouchEnd, { passive: true });
+		this.scroller.addEventListener('touchend', this._onTouchEnd as EventListener, { passive: true });
 		this.on('touchend', this._onTouchEnd);
 
 		this._afterDisplayed = this.afterDisplayed.bind(this);
@@ -127,48 +162,48 @@ class Snap {
 
 	removeListeners() {
 		window.removeEventListener('resize', this._onResize);
-		this._onResize = undefined;
+		this._onResize = undefined!;
 
 		this.scroller.removeEventListener('scroll', this._onScroll);
-		this._onScroll = undefined;
+		this._onScroll = undefined!;
 
-		this.scroller.removeEventListener('touchstart', this._onTouchStart, { passive: true });
+		this.scroller.removeEventListener('touchstart', this._onTouchStart as EventListener, { passive: true } as EventListenerOptions);
 		this.off('touchstart', this._onTouchStart);
-		this._onTouchStart = undefined;
+		this._onTouchStart = undefined!;
 
-		this.scroller.removeEventListener('touchmove', this._onTouchMove, { passive: true });
+		this.scroller.removeEventListener('touchmove', this._onTouchMove as EventListener, { passive: true } as EventListenerOptions);
 		this.off('touchmove', this._onTouchMove);
-		this._onTouchMove = undefined;
+		this._onTouchMove = undefined!;
 
-		this.scroller.removeEventListener('touchend', this._onTouchEnd, { passive: true });
+		this.scroller.removeEventListener('touchend', this._onTouchEnd as EventListener, { passive: true } as EventListenerOptions);
 		this.off('touchend', this._onTouchEnd);
-		this._onTouchEnd = undefined;
+		this._onTouchEnd = undefined!;
 
 		this.manager.off(EVENTS.MANAGERS.ADDED, this._afterDisplayed);
-		this._afterDisplayed = undefined;
+		this._afterDisplayed = undefined!;
 	}
 
-	afterDisplayed(view) {
+	afterDisplayed(view: View) {
 		let contents = view.contents;
 		["touchstart", "touchmove", "touchend"].forEach((e) => {
-			contents.on(e, (ev) => this.triggerViewEvent(ev, contents));
+			contents.on(e, (ev: Event) => this.triggerViewEvent(ev, contents));
 		});
 	}
 
-	triggerViewEvent(e, contents){
+	triggerViewEvent(e: Event, contents: Contents){
 		this.emit(e.type, e, contents);
 	}
 
-	onScroll(e) {
-		this.scrollLeft = this.fullsize ? window.scrollX : this.scroller.scrollLeft;
-		this.scrollTop = this.fullsize ? window.scrollY : this.scroller.scrollTop;
+	onScroll(e?: Event) {
+		this.scrollLeft = this.fullsize ? window.scrollX : (this.scroller as HTMLElement).scrollLeft;
+		this.scrollTop = this.fullsize ? window.scrollY : (this.scroller as HTMLElement).scrollTop;
 	}
 
-	onResize(e) {
+	onResize(e?: Event) {
 		this.resizeCanceler = true;
 	}
 
-	onTouchStart(e) {
+	onTouchStart(e: TouchEvent) {
 		let { screenX, screenY } = e.touches[0];
 
 		if (this.fullsize) {
@@ -188,15 +223,15 @@ class Snap {
 		this.endTime = this.now();
 	}
 
-	onTouchMove(e) {
+	onTouchMove(e: TouchEvent) {
 		let { screenX, screenY } = e.touches[0];
-		let deltaY = Math.abs(screenY - this.endTouchY);
+		let deltaY = Math.abs(screenY - this.endTouchY!);
 
 		this.touchCanceler = true;
 
 
 		if (!this.fullsize && deltaY < 10) {
-			this.element.scrollLeft -= screenX - this.endTouchX;
+			this.element.scrollLeft -= screenX - this.endTouchX!;
 		}
 
 		this.endTouchX = screenX;
@@ -204,7 +239,7 @@ class Snap {
 		this.endTime = this.now();
 	}
 
-	onTouchEnd(e) {
+	onTouchEnd(e?: TouchEvent) {
 		if (this.fullsize) {
 			this.disableScroll();
 		}
@@ -229,9 +264,9 @@ class Snap {
 
 	wasSwiped() {
 		let snapWidth = this.layout.pageWidth * this.layout.divisor;
-		let distance = (this.endTouchX - this.startTouchX);
+		let distance = (this.endTouchX! - this.startTouchX!);
 		let absolute = Math.abs(distance);
-		let time = this.endTime - this.startTime;
+		let time = this.endTime! - this.startTime!;
 		let velocity = (distance / time);
 		let minVelocity = this.settings.minVelocity;
 
@@ -266,8 +301,8 @@ class Snap {
 		return this.smoothScrollTo(snapTo);
 	}
 
-	smoothScrollTo(destination) {
-		const deferred = new defer();
+	smoothScrollTo(destination: number) {
+		const deferred = new defer<void>();
 		const start = this.scrollLeft;
 		const startTime = this.now();
 
@@ -277,7 +312,7 @@ class Snap {
 		this.snapping = true;
 
 		// add animation loop
-		function tick() {
+		function tick(this: Snap) {
 			const now = this.now();
 			const time = Math.min(1, ((now - startTime) / duration));
 			const timeFunction = easing(time);
@@ -309,8 +344,8 @@ class Snap {
 		if (this.fullsize) {
 			window.scroll(left, top);
 		} else {
-			this.scroller.scrollLeft = left;
-			this.scroller.scrollTop = top;
+			(this.scroller as HTMLElement).scrollLeft = left;
+			(this.scroller as HTMLElement).scrollTop = top;
 		}
 	}
 
@@ -329,7 +364,7 @@ class Snap {
 
 		this.removeListeners();
 
-		this.scroller = undefined;
+		this.scroller = undefined!;
 	}
 }
 

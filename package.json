@@ -11,9 +11,9 @@
   },
   "scripts": {
     "test": "karma start --single-run --browsers ChromeHeadlessNoSandbox",
-    "docs": "documentation build src/epub.ts -f html -o documentation/html/",
-    "docs:html": "documentation build src/epub.ts -f html -o documentation/html/",
-    "docs:md": "documentation build src/epub.ts -f md -o documentation/md/API.md",
+    "docs": "npm run compile:es && documentation build es/epub.js -f html -o documentation/html/",
+    "docs:html": "npm run compile:es && documentation build es/epub.js -f html -o documentation/html/",
+    "docs:md": "npm run compile:es && documentation build es/epub.js -f md -o documentation/md/API.md",
     "lint": "tsc -p tsconfig.json",
     "start": "webpack-dev-server --inline --d",
     "build": "NODE_ENV=production webpack --progress",
@@ -70,5 +70,12 @@
     "lodash": "^4.17.21",
     "marks-pane": "^1.0.9",
     "path-webpack": "0.0.3"
+  },
+  "typesVersions": {
+    "*": {
+      "src/*": [
+        "types/*"
+      ]
+    }
   }
 }

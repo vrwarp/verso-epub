@@ -5,8 +5,15 @@
  * @param {any} context scope of this
  * @example this.content = new EPUBJS.Hook(this);
  */
+
+/** A function registered on a Hook; it may return a promise. */
+export type HookTask = (...args: any[]) => unknown;
+
 class Hook {
-	constructor(context){
+	declare context: unknown;
+	declare hooks: HookTask[];
+
+	constructor(context?: unknown){
 		this.context = context || this;
 		this.hooks = [];
 	}
@@ -15,6 +22,7 @@ class Hook {
 	 * Adds a function to be run before a hook completes
 	 * @example this.content.register(function(){...});
 	 */
+	register(...tasks: Array<HookTask | ArrayLike<HookTask>>): void;
 	register(){
 		for(var i = 0; i < arguments.length; ++i) {
 			if (typeof arguments[i]  === "function") {
@@ -32,7 +40,7 @@ class Hook {
 	 * Removes a function
 	 * @example this.content.deregister(function(){...});
 	 */
-	deregister(func){
+	deregister(func: HookTask): void {
 		let hook;
 		for (let i = 0; i < this.hooks.length; i++) {
 			hook = this.hooks[i];
@@ -47,14 +55,15 @@ class Hook {
 	 * Triggers a hook to run all functions
 	 * @example this.content.trigger(args).then(function(){...});
 	 */
+	trigger(...args: unknown[]): Promise<unknown[]>;
 	trigger(){
 		var args = arguments;
 		var context = this.context;
-		var promises = [];
+		var promises: PromiseLike<unknown>[] = [];
 
 		this.hooks.forEach(function(task) {
 			try {
-				var executing = task.apply(context, args);
+				var executing = task.apply(context, args as unknown as unknown[]) as PromiseLike<unknown> | null | undefined;
 			} catch (err) {
 				console.log(err);
 			}
@@ -71,11 +80,11 @@ class Hook {
 	}
 
 	// Adds a function to be run before a hook completes
-	list(){
+	list(): HookTask[] {
 		return this.hooks;
 	}
 
-	clear(){
+	clear(): HookTask[] {
 		return this.hooks = [];
 	}
 }

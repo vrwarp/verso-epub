@@ -2,17 +2,40 @@ import EpubCFI from "./epubcfi";
 import Hook from "./utils/hook";
 import Section from "./section";
 import {replaceBase, replaceCanonical, replaceMeta} from "./utils/replacements";
+import type { SpineItem, SectionHooks } from "./section";
+import type { PackagingManifestObject, PackagingSpineItem } from "./packaging";
+
+/** The parts of a Packaging used to build the spine */
+export interface SpinePackage {
+	spine: PackagingSpineItem[];
+	manifest: PackagingManifestObject;
+	spineNodeIndex: number;
+	baseUrl?: string;
+	basePath?: string;
+}
 
 /**
  * A collection of Spine Items
  */
 class Spine {
+	declare spineItems: Section[];
+	declare spineByHref: Record<string, number>;
+	declare spineById: Record<string, number>;
+	declare hooks: SectionHooks;
+	declare epubcfi: EpubCFI;
+	declare loaded: boolean;
+	declare items: SpineItem[] | undefined;
+	declare manifest: PackagingManifestObject | undefined;
+	declare spineNodeIndex: number | undefined;
+	declare baseUrl: string | undefined;
+	declare length: number | undefined;
+
 	constructor() {
 		this.spineItems = [];
 		this.spineByHref = {};
 		this.spineById = {};
 
-		this.hooks = {};
+		this.hooks = {} as SectionHooks;
 		this.hooks.serialize = new Hook();
 		this.hooks.content = new Hook();
 
@@ -38,20 +61,20 @@ class Spine {
 	 * @param  {method} resolver URL resolver
 	 * @param  {method} canonical Resolve canonical url
 	 */
-	unpack(_package, resolver, canonical) {
+	unpack(_package: SpinePackage, resolver: (path: string, absolute?: boolean) => string, canonical: (path: string) => string): void {
 
-		this.items = _package.spine;
+		this.items = _package.spine as SpineItem[];
 		this.manifest = _package.manifest;
 		this.spineNodeIndex = _package.spineNodeIndex;
 		this.baseUrl = _package.baseUrl || _package.basePath || "";
 		this.length = this.items.length;
 
-		this.items.forEach( (item, index) => {
-			var manifestItem = this.manifest[item.idref];
+		this.items.forEach( (item: SpineItem, index: number) => {
+			var manifestItem = this.manifest![item.idref];
 			var spineItem;
 
 			item.index = index;
-			item.cfiBase = this.epubcfi.generateChapterComponent(this.spineNodeIndex, item.index, item.id);
+			item.cfiBase = this.epubcfi.generateChapterComponent(this.spineNodeIndex!, item.index, item.id!);
 
 			if (item.href) {
 				item.url = resolver(item.href, true);
@@ -69,7 +92,7 @@ class Spine {
 			}
 
 			if (item.linear === "yes") {
-				item.prev = function() {
+				item.prev = function(this: Spine): Section | undefined {
 					let prevIndex = item.index;
 					while (prevIndex > 0) {
 						let prev = this.get(prevIndex-1);
@@ -80,7 +103,7 @@ class Spine {
 					}
 					return;
 				}.bind(this);
-				item.next = function() {
+				item.next = function(this: Spine): Section | undefined {
 					let nextIndex = item.index;
 					while (nextIndex < this.spineItems.length-1) {
 						let next = this.get(nextIndex+1);
@@ -92,10 +115,10 @@ class Spine {
 					return;
 				}.bind(this);
 			} else {
-				item.prev = function() {
+				item.prev = function(): undefined {
 					return;
 				}
-				item.next = function() {
+				item.next = function(): undefined {
 					return;
 				}
 			}
@@ -120,7 +143,7 @@ class Spine {
 	 * @example spine.get("chap1.html");
 	 * @example spine.get("#id1234");
 	 */
-	get(target) {
+	get(target?: string | number): Section | null {
 		var index = 0;
 
 		if (typeof target === "undefined") {
@@ -131,11 +154,11 @@ class Spine {
 				}
 				index += 1;
 			}
-		} else if(this.epubcfi.isCfiString(target)) {
-			let cfi = new EpubCFI(target);
+		} else if(this.epubcfi.isCfiString(target as string)) {
+			let cfi = new EpubCFI(target as string);
 			index = cfi.spinePos;
-		} else if(typeof target === "number" || isNaN(target) === false){
-			index = target;
+		} else if(typeof target === "number" || isNaN(target as unknown as number) === false){
+			index = target as number;
 		} else if(typeof target === "string" && target.indexOf("#") === 0) {
 			index = this.spineById[target.substring(1)];
 		} else if(typeof target === "string") {
@@ -152,7 +175,7 @@ class Spine {
 	 * @private
 	 * @param  {Section} section
 	 */
-	append(section) {
+	append(section: Section): number {
 		var index = this.spineItems.length;
 		section.index = index;
 
@@ -174,13 +197,13 @@ class Spine {
 	 * @private
 	 * @param  {Section} section
 	 */
-	prepend(section) {
+	prepend(section: Section): number {
 		// var index = this.spineItems.unshift(section);
 		this.spineByHref[section.href] = 0;
 		this.spineById[section.idref] = 0;
 
 		// Re-index
-		this.spineItems.forEach(function(item, index){
+		this.spineItems.forEach(function(item: Section, index: number){
 			item.index = index;
 		});
 
@@ -196,7 +219,7 @@ class Spine {
 	 * @private
 	 * @param  {Section} section
 	 */
-	remove(section) {
+	remove(section: Section): Section[] | undefined {
 		var index = this.spineItems.indexOf(section);
 
 		if(index > -1) {
@@ -211,15 +234,16 @@ class Spine {
 	 * Loop over the Sections in the Spine
 	 * @return {method} forEach
 	 */
-	each() {
-		return this.spineItems.forEach.apply(this.spineItems, arguments);
+	each(callbackfn: (section: Section, index: number, array: Section[]) => void, thisArg?: unknown): void;
+	each(): void {
+		return this.spineItems.forEach.apply(this.spineItems, arguments as unknown as Parameters<Section[]["forEach"]>);
 	}
 
 	/**
 	 * Find the first Section in the Spine
 	 * @return {Section} first section
 	 */
-	first() {
+	first(): Section | undefined {
 		let index = 0;
 
 		do {
@@ -236,7 +260,7 @@ class Spine {
 	 * Find the last Section in the Spine
 	 * @return {Section} last section
 	 */
-	last() {
+	last(): Section | undefined {
 		let index = this.spineItems.length-1;
 
 		do {
@@ -248,18 +272,18 @@ class Spine {
 		} while (index >= 0);
 	}
 
-	destroy() {
-		this.each((section) => section.destroy());
+	destroy(): void {
+		this.each((section: Section) => section.destroy());
 
-		this.spineItems = undefined
-		this.spineByHref = undefined
-		this.spineById = undefined
+		this.spineItems = undefined!
+		this.spineByHref = undefined!
+		this.spineById = undefined!
 
 		this.hooks.serialize.clear();
 		this.hooks.content.clear();
-		this.hooks = undefined;
+		this.hooks = undefined!;
 
-		this.epubcfi = undefined;
+		this.epubcfi = undefined!;
 
 		this.loaded = false;
 

@@ -1,8 +1,32 @@
 import {uuid, isNumber, isElement, windowBounds, extend} from "../../utils/core";
 import throttle from 'lodash/throttle'
 
+import type { SizeObject, ViewBounds } from "../types";
+
+export interface StageOptions {
+	width?: number | string;
+	height?: number | string;
+	overflow?: string | false;
+	hidden?: boolean;
+	axis?: string;
+	fullsize?: boolean;
+	direction?: string;
+	dir?: string;
+}
+
 class Stage {
-	constructor(_options) {
+	declare settings: StageOptions;
+	declare id: string;
+	declare container: HTMLDivElement;
+	declare wrapper: HTMLDivElement;
+	declare element: HTMLElement;
+	declare resizeFunc: (e?: Event) => void;
+	declare orientationChangeFunc: (e?: Event) => void;
+	declare containerStyles: CSSStyleDeclaration;
+	declare containerPadding: { left: number; right: number; top: number; bottom: number };
+	declare sheet: CSSStyleSheet;
+
+	constructor(_options?: StageOptions) {
 		this.settings = _options || {};
 		this.id = "epubjs-container-" + uuid();
 
@@ -18,7 +42,7 @@ class Stage {
 	* Creates an element to render to.
 	* Resizes to passed width and height or to the elements size
 	*/
-	create(options){
+	create(options: StageOptions){
 		let height  = options.height;// !== false ? options.height : "100%";
 		let width   = options.width;// !== false ? options.width : "100%";
 		let overflow  = options.overflow || false;
@@ -56,20 +80,20 @@ class Stage {
 		}
 
 		if(width){
-			container.style.width = width;
+			container.style.width = width as string;
 		}
 
 		if(height){
-			container.style.height = height;
+			container.style.height = height as string;
 		}
 
 		if (overflow) {
 			if (overflow === "scroll" && axis === "vertical") {
-				container.style["overflow-y"] = overflow;
-				container.style["overflow-x"] = "hidden";
+				container.style["overflow-y" as "overflowY"] = overflow;
+				container.style["overflow-x" as "overflowX"] = "hidden";
 			} else if (overflow === "scroll" && axis === "horizontal") {
-				container.style["overflow-y"] = "hidden";
-				container.style["overflow-x"] = overflow;
+				container.style["overflow-y" as "overflowY"] = "hidden";
+				container.style["overflow-x" as "overflowX"] = overflow;
 			} else {
 				container.style["overflow"] = overflow;
 			}
@@ -87,7 +111,7 @@ class Stage {
 		return container;
 	}
 
-	wrap(container) {
+	wrap(container: HTMLElement) {
 		var wrapper = document.createElement("div");
 
 		wrapper.style.visibility = "hidden";
@@ -100,11 +124,11 @@ class Stage {
 	}
 
 
-	getElement(_element){
-		var element;
+	getElement(_element: HTMLElement | string){
+		var element: HTMLElement | null | undefined;
 
 		if(isElement(_element)) {
-			element = _element;
+			element = _element as HTMLElement;
 		} else if (typeof _element === "string") {
 			element = document.getElementById(_element);
 		}
@@ -116,10 +140,10 @@ class Stage {
 		return element;
 	}
 
-	attachTo(what){
+	attachTo(what: HTMLElement | string){
 
 		var element = this.getElement(what);
-		var base;
+		var base: HTMLElement;
 
 		if(!element){
 			return;
@@ -143,7 +167,7 @@ class Stage {
 		return this.container;
 	}
 
-	onResize(func){
+	onResize(func: (e?: Event) => void){
 		// Only listen to window for resize event if width and height are not fixed.
 		// This applies if it is set to a percent or auto.
 		if(!isNumber(this.settings.width) ||
@@ -154,13 +178,13 @@ class Stage {
 
 	}
 
-	onOrientationChange(func){
+	onOrientationChange(func: (e?: Event) => void){
 		this.orientationChangeFunc = func;
 		window.addEventListener("orientationchange", this.orientationChangeFunc, false);
 	}
 
-	size(width, height){
-		var bounds;
+	size(width?: number | string | null, height?: number | string | null): SizeObject {
+		var bounds: DOMRect | undefined;
 		let _width = width || this.settings.width;
 		let _height = height || this.settings.height;
 
@@ -176,7 +200,7 @@ class Stage {
 			if (isNumber(width)) {
 				this.container.style.width = width + "px";
 			} else {
-				this.container.style.width = width;
+				this.container.style.width = width as string;
 			}
 		}
 
@@ -192,7 +216,7 @@ class Stage {
 			if (isNumber(height)) {
 				this.container.style.height = height + "px";
 			} else {
-				this.container.style.height = height;
+				this.container.style.height = height as string;
 			}
 		}
 
@@ -207,20 +231,20 @@ class Stage {
 		this.containerStyles = window.getComputedStyle(this.container);
 
 		this.containerPadding = {
-			left: parseFloat(this.containerStyles["padding-left"]) || 0,
-			right: parseFloat(this.containerStyles["padding-right"]) || 0,
-			top: parseFloat(this.containerStyles["padding-top"]) || 0,
-			bottom: parseFloat(this.containerStyles["padding-bottom"]) || 0
+			left: parseFloat(this.containerStyles["padding-left" as "paddingLeft"]) || 0,
+			right: parseFloat(this.containerStyles["padding-right" as "paddingRight"]) || 0,
+			top: parseFloat(this.containerStyles["padding-top" as "paddingTop"]) || 0,
+			bottom: parseFloat(this.containerStyles["padding-bottom" as "paddingBottom"]) || 0
 		};
 
 		// Bounds not set, get them from window
 		let _windowBounds = windowBounds();
 		let bodyStyles = window.getComputedStyle(document.body);
 		let bodyPadding = {
-			left: parseFloat(bodyStyles["padding-left"]) || 0,
-			right: parseFloat(bodyStyles["padding-right"]) || 0,
-			top: parseFloat(bodyStyles["padding-top"]) || 0,
-			bottom: parseFloat(bodyStyles["padding-bottom"]) || 0
+			left: parseFloat(bodyStyles["padding-left" as "paddingLeft"]) || 0,
+			right: parseFloat(bodyStyles["padding-right" as "paddingRight"]) || 0,
+			top: parseFloat(bodyStyles["padding-top" as "paddingTop"]) || 0,
+			bottom: parseFloat(bodyStyles["padding-bottom" as "paddingBottom"]) || 0
 		};
 
 		if (!_width) {
@@ -236,18 +260,18 @@ class Stage {
 		}
 
 		return {
-			width: width -
+			width: (width as number) -
 							this.containerPadding.left -
 							this.containerPadding.right,
-			height: height -
+			height: (height as number) -
 							this.containerPadding.top -
 							this.containerPadding.bottom
 		};
 
 	}
 
-	bounds(){
-		let box;
+	bounds(): ViewBounds {
+		let box: DOMRect | undefined;
 		if (this.container.style.overflow !== "visible") {
 			box = this.container && this.container.getBoundingClientRect();
 		}
@@ -268,10 +292,10 @@ class Stage {
 
 		document.head.appendChild(style);
 
-		return style.sheet;
+		return style.sheet!;
 	}
 
-	addStyleRules(selector, rulesArray){
+	addStyleRules(selector: string, rulesArray: Record<string, string | number>[]){
 		var scope = "#" + this.id + " ";
 		var rules = "";
 
@@ -290,7 +314,7 @@ class Stage {
 		this.sheet.insertRule(scope + selector + " {" + rules + "}", 0);
 	}
 
-	axis(axis) {
+	axis(axis: string) {
 		if(axis === "horizontal") {
 			this.container.style.display = "flex";
 			this.container.style.flexDirection = "row";
@@ -311,7 +335,7 @@ class Stage {
 	// 	this.orientation = orientation;
 	// }
 
-	direction(dir) {
+	direction(dir: string) {
 		if (this.container) {
 			this.container.dir = dir;
 			this.container.style["direction"] = dir;
@@ -323,14 +347,14 @@ class Stage {
 		this.settings.dir = dir;
 	}
 
-	overflow(overflow) {
+	overflow(overflow: string) {
 		if (this.container) {
 			if (overflow === "scroll" && this.settings.axis === "vertical") {
-				this.container.style["overflow-y"] = overflow;
-				this.container.style["overflow-x"] = "hidden";
+				this.container.style["overflow-y" as "overflowY"] = overflow;
+				this.container.style["overflow-x" as "overflowX"] = "hidden";
 			} else if (overflow === "scroll" && this.settings.axis === "horizontal") {
-				this.container.style["overflow-y"] = "hidden";
-				this.container.style["overflow-x"] = overflow;
+				this.container.style["overflow-y" as "overflowY"] = "hidden";
+				this.container.style["overflow-x" as "overflowX"] = overflow;
 			} else {
 				this.container.style["overflow"] = overflow;
 			}
@@ -339,7 +363,7 @@ class Stage {
 	}
 
 	destroy() {
-		var base;
+		var base: HTMLElement;
 
 		if (this.element) {
 
