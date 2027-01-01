@@ -81,6 +81,17 @@ describe('Regressions', function() {
 		});
 	});
 
+	describe('Annotations#remove', function() {
+		it('updates the section index when no view is mounted', function() {
+			const hook = { register() {} };
+			const annotations = new Annotations({ hooks: { render: hook, unloaded: hook }, views: () => [] });
+			const cfi = "epubcfi(/6/4!/4/2,/1:0,/1:3)";
+			const { sectionIndex } = annotations.highlight(cfi);
+			annotations.remove(cfi, "highlight");
+			assert.deepStrictEqual(annotations._annotationsBySectionIndex[sectionIndex], []);
+		});
+	});
+
 	describe('Themes', function() {
 		const setup = () => {
 			const added = [];

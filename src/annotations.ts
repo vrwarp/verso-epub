@@ -104,9 +104,10 @@ class Annotations {
 				return;
 			}
 
+			this._removeFromAnnotationBySectionIndex(annotation.sectionIndex, hash);
+
 			let views = this.rendition.views();
 			views.forEach( (view: View) => {
-				this._removeFromAnnotationBySectionIndex(annotation.sectionIndex, hash);
 				if (annotation.sectionIndex === view.index) {
 					annotation.detach(view);
 				}
