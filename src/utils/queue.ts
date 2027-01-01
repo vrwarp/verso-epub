@@ -111,9 +111,7 @@ class Queue {
 					}.bind(this));
 				} else {
 					// Task resolves immediately
-					// TODO(types): apply() spreads `result` as an argument list, so the promise does not
-					// resolve with the task's return value (and a primitive return throws)
-					inwait.deferred!.resolve.apply(this.context, result as unknown as [unknown]);
+					inwait.deferred!.resolve.call(this.context, result);
 					return inwait.promise;
 				}
 
@@ -125,10 +123,7 @@ class Queue {
 			}
 
 		} else {
-			inwait = new defer() as unknown as QueuedTask;
-			// TODO(types): a Defer has no `deferred` property, so this throws a TypeError
-			inwait.deferred!.resolve();
-			return inwait.promise;
+			return Promise.resolve();
 		}
 
 	}

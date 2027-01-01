@@ -346,8 +346,7 @@ class Navigation {
 	 * @return {object} ncxItem
 	 */
 	ncxItem(item: Element): NavItem {
-		// id is `false` at runtime when the navPoint has no id
-		var id = (item.getAttribute("id") || false) as string,
+		var id = item.getAttribute("id") || "",
 				content = qs(item, "content")!,
 				src = resolveHref(content.getAttribute("src")!, this.path),
 				navLabel = qs(item, "navLabel")!,

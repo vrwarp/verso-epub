@@ -143,8 +143,7 @@ class Mapping {
 		var gap = this.layout.gap;
 		var start: number, end: number;
 
-		// TODO(types): `count` is a number, so `count.pages` is undefined and this loop never runs
-		for (var i = 0; i < (count as unknown as { pages: number }).pages; i++) {
+		for (var i = 0; i < count; i++) {
 			start = (columnWidth + gap) * i;
 			end = (columnWidth * (i+1)) + (gap * i);
 			columns.push({

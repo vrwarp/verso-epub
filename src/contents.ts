@@ -415,7 +415,7 @@ class Contents {
 				}
 
 				if (settings.maximum) {
-					newContent.push("minimum-scale=" + settings.maximum);
+					newContent.push("maximum-scale=" + settings.maximum);
 				}
 			}
 
@@ -1075,9 +1075,8 @@ class Contents {
 
 	// TODO: find where this is used - remove?
 	map(layout: MappingLayout): EpubCFIPair[]{
-		var map = new Mapping(layout);
-		// TODO(types): section() requires a view; calling it without one throws
-		return (map.section as () => EpubCFIPair[])();
+		var map = new Mapping(layout, undefined, "horizontal");
+		return map.section({ document: this.document, contents: this, section: { cfiBase: this.cfiBase } });
 	}
 
 	/**
@@ -1242,8 +1241,7 @@ class Contents {
 	}
 
 	mapPage(cfiBase: string, layout: MappingLayout, start: number, end: number, dev?: boolean): EpubCFIPair | undefined {
-		// TODO(types): `dev` is passed in Mapping's `direction` position
-		var mapping = new Mapping(layout, dev as unknown as string);
+		var mapping = new Mapping(layout, undefined, undefined, dev);
 
 		return mapping.page(this, cfiBase, start, end);
 	}

@@ -130,8 +130,7 @@ class IframeView implements View {
 		}
 
 		if(!this.element) {
-			// TODO(types): createContainer() does not exist; unreachable unless element was cleared
-			this.element = (this as unknown as { createContainer(): HTMLElement }).createContainer();
+			this.element = this.container(this.settings.axis);
 		}
 
 		this.iframe = document.createElement("iframe");
@@ -234,8 +233,7 @@ class IframeView implements View {
 
 
 				// apply the layout function to the contents
-				// TODO(types): this.axis is never set (the axis lives in this.settings.axis), so undefined is passed
-				this.layout.format(this.contents, this.section, (this as unknown as { axis?: string }).axis);
+				this.layout.format(this.contents, this.section, this.settings.axis);
 
 				// Listen for events that require an expansion of the iframe
 				this.addListeners();
@@ -507,7 +505,7 @@ class IframeView implements View {
 			if(this.displayed && this.iframe) {
 				this.expand();
 				if (this.contents) {
-					this.layout.format(this.contents);
+					this.layout.format(this.contents, undefined, this.settings.axis);
 				}
 			}
 		});
@@ -516,7 +514,7 @@ class IframeView implements View {
 			if(this.displayed && this.iframe) {
 				this.expand();
 				if (this.contents) {
-					this.layout.format(this.contents);
+					this.layout.format(this.contents, undefined, this.settings.axis);
 				}
 			}
 		});
@@ -528,7 +526,7 @@ class IframeView implements View {
 		this.layout = layout;
 
 		if (this.contents) {
-			this.layout.format(this.contents);
+			this.layout.format(this.contents, undefined, this.settings.axis);
 			this.expand();
 		}
 	}

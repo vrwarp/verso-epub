@@ -21,9 +21,6 @@ class Path {
 	declare directory: string;
 	declare filename: string;
 	declare extension: string;
-	// TODO(types): never assigned, so splitPath() always throws
-	declare splitPathRe: RegExp;
-
 	constructor(pathString: string) {
 		var protocol;
 		var parsed;
@@ -100,10 +97,6 @@ class Path {
 		}
 
 		return path.relative(this.directory, what);
-	}
-
-	splitPath(filename: string): string[] {
-		return this.splitPathRe.exec(filename)!.slice(1);
 	}
 
 	/**

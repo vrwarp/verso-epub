@@ -44,8 +44,7 @@ class ContinuousViewManager extends DefaultViewManager {
 		extend(this.settings, options.settings || {});
 
 		// Gap can be 0, but defaults doesn't handle that
-		// TODO(types): compares with the string "undefined", so this clause is always true
-		if ((options.settings.gap as unknown) != "undefined" && options.settings.gap === 0) {
+		if (options.settings && options.settings.gap === 0) {
 			this.settings.gap = options.settings.gap;
 		}
 
@@ -243,11 +242,13 @@ class ContinuousViewManager extends DefaultViewManager {
 				// console.log("visible " + view.index, view.displayed);
 
 				if (!view.displayed) {
+					// `view` is reassigned by the loop before this settles
+					const current = view;
 					let displayed = view.display(this.request)
 						.then(function (view: View) {
 							view.show();
 						}, (err: unknown) => {
-							view.hide();
+							current.hide();
 						});
 					promises.push(displayed);
 				} else {

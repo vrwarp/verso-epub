@@ -115,8 +115,8 @@ class Themes {
 	 */
 	registerCss (name: string, css: string) {
 		this._themes[name] = { "serialized" : css };
-		// TODO(types): _injected is an array of names but is looked up by name here, so only "default" ever matches
-		if ((this._injected as unknown as Record<string, unknown>)[name] || name == 'default') {
+		// only these are applied to the contents on screen
+		if (name === this._current || name === 'default') {
 			this.update(name);
 		}
 	}
@@ -129,8 +129,8 @@ class Themes {
 	registerUrl (name: string, input: string) {
 		var url = new Url(input);
 		this._themes[name] = { "url": url.toString() };
-		// TODO(types): _injected is an array of names but is looked up by name here, so only "default" ever matches
-		if ((this._injected as unknown as Record<string, unknown>)[name] || name == 'default') {
+		// only these are applied to the contents on screen
+		if (name === this._current || name === 'default') {
 			this.update(name);
 		}
 	}
@@ -143,8 +143,8 @@ class Themes {
 	registerRules (name: string, rules: ThemeRules) {
 		this._themes[name] = { "rules": rules };
 		// TODO: serialize css rules
-		// TODO(types): _injected is an array of names but is looked up by name here, so only "default" ever matches
-		if ((this._injected as unknown as Record<string, unknown>)[name] || name == 'default') {
+		// only these are applied to the contents on screen
+		if (name === this._current || name === 'default') {
 			this.update(name);
 		}
 	}
