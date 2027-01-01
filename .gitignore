@@ -8,5 +8,5 @@ books
 lib
 dist
 documentation/html
-es/
-types/
+/es/
+/types/
