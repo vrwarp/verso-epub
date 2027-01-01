@@ -911,7 +911,6 @@ class DefaultViewManager {
 		} else {
 			window.scrollBy(x * dir, y * dir);
 		}
-		(this as unknown as { scrolled: boolean }).scrolled = true;
 	}
 
 	scrollTo(x: number, y: number, silent?: boolean){
@@ -925,7 +924,6 @@ class DefaultViewManager {
 		} else {
 			window.scrollTo(x,y);
 		}
-		(this as unknown as { scrolled: boolean }).scrolled = true;
 	}
 
 	onScroll(){

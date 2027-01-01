@@ -886,8 +886,7 @@ export class RangeObject {
 		} else {
 			this.startContainer = this.endContainer;
 			this.startOffset = this.endOffset;
-			// TODO(types): endOffset is a number, so this is always undefined; endContainer.parentNode was likely intended
-			this.commonAncestorContainer = (this.endOffset as unknown as Node).parentNode!;
+			this.commonAncestorContainer = this.endContainer.parentNode!;
 		}
 	}
 
@@ -899,11 +898,8 @@ export class RangeObject {
 	}
 
 	selectNodeContents(referenceNode: Node): void {
-		// TODO(types): NodeList - 1 is NaN, so `end` is always undefined (and unused)
-		let end = referenceNode.childNodes[(referenceNode.childNodes as unknown as number) - 1];
-		// TODO(types): `parent` is the global window.parent here, so non-text nodes throw; referenceNode was likely intended
 		let endIndex = (referenceNode.nodeType === 3) ?
-				referenceNode.textContent!.length : (parent as unknown as Node).childNodes.length;
+				referenceNode.textContent!.length : referenceNode.childNodes.length;
 		this.setStart(referenceNode, 0);
 		this.setEnd(referenceNode, endIndex);
 	}

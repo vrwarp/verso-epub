@@ -130,8 +130,7 @@ class IframeView implements View {
 		}
 
 		if(!this.element) {
-			// TODO(types): createContainer() does not exist; unreachable unless element was cleared
-			this.element = (this as unknown as { createContainer(): HTMLElement }).createContainer();
+			this.element = this.container(this.settings.axis);
 		}
 
 		this.iframe = document.createElement("iframe");

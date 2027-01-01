@@ -4,7 +4,7 @@ import Hook from "./utils/hook";
 import { sprint } from "./utils/core";
 import { replaceBase } from "./utils/replacements";
 import Request from "./utils/request";
-import { DOMParser as XMLDOMSerializer } from "@xmldom/xmldom";
+import { XMLSerializer as XMLDOMSerializer } from "@xmldom/xmldom";
 
 export interface GlobalLayout {
 	layout: string;
@@ -153,8 +153,6 @@ class Section {
 				var isIE = userAgent.indexOf('Trident') >= 0;
 				var Serializer: { new(): XMLSerializer };
 				if (typeof XMLSerializer === "undefined" || isIE) {
-					// TODO(types): xmldom's DOMParser has no serializeToString, so this fallback throws;
-					// XMLSerializer from xmldom was probably intended.
 					Serializer = XMLDOMSerializer as unknown as { new(): XMLSerializer };
 				} else {
 					Serializer = XMLSerializer;

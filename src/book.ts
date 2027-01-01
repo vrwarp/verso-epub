@@ -678,7 +678,7 @@ class Book {
 	 */
 	store(name: string): Store {
 		// Use "blobUrl" or "base64" for replacements
-		let replacementsSetting = this.settings.replacements && this.settings.replacements !== "none";
+		let replacementsSetting = this.settings.replacements !== "none" ? this.settings.replacements : undefined;
 		// Save original url
 		let originalUrl = this.url;
 		// Save original request method
@@ -698,9 +698,7 @@ class Book {
 			};
 
 			// Set to use replacements
-			// TODO(types): replacementsSetting is a boolean when set, so a configured "base64" becomes `true`
-			// (treated like "blobUrl") instead of keeping its string value.
-			this.resources.settings.replacements = (replacementsSetting || "blobUrl") as string;
+			this.resources.settings.replacements = replacementsSetting || "blobUrl";
 			// Create replacement urls
 			this.resources.replacements().
 				then(() => {

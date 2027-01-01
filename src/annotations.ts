@@ -169,10 +169,13 @@ class Annotations {
 
 	/**
 	 * iterate over annotations in the store
+	 * @param {function} callback called with each annotation and its key
+	 * @param {any} [thisArg] value of `this` in the callback
 	 */
-	each () {
-		// TODO(types): _annotations is a plain object with no forEach, so this throws a TypeError
-		return (this._annotations as unknown as unknown[]).forEach.apply(this._annotations, arguments as unknown as Parameters<unknown[]["forEach"]>);
+	each (callback: (annotation: Annotation, hash: string) => void, thisArg?: unknown): void {
+		Object.keys(this._annotations).forEach((hash) => {
+			callback.call(thisArg, this._annotations[hash], hash);
+		});
 	}
 
 	/**

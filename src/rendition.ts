@@ -86,6 +86,9 @@ type ViewManagerConstructor = new (options: ManagerOptions) => DefaultViewManage
 
 interface Rendition extends EventEmitterMethods {}
 
+// For redisplays nobody awaits; the failure is announced as "displayerror"
+function ignoreDisplayError(): void {}
+
 /**
  * Displays an Epub as a series of Views for each Section.
  * Requires Manager and View class to handle specifics of rendering
@@ -458,6 +461,10 @@ class Rendition {
 				 * @memberof Rendition
 				 */
 				this.emit(EVENTS.RENDITION.DISPLAY_ERROR, err);
+				displaying.reject(err);
+				if (this.displaying === displaying) {
+					this.displaying = undefined;
+				}
 			});
 
 		return displayed;
@@ -575,10 +582,10 @@ class Rendition {
 		}, epubcfi);
 
 		if (this.location && this.location.start) {
-			this.display(epubcfi || this.location.start.cfi);
+			this.display(epubcfi || this.location.start.cfi).catch(ignoreDisplayError);
 		} else if (this.lastTarget) {
 			// The resize cleared the views before anything was located
-			this.display(epubcfi || this.lastTarget.target);
+			this.display(epubcfi || this.lastTarget.target).catch(ignoreDisplayError);
 		}
 
 	}
@@ -715,7 +722,7 @@ class Rendition {
 
 		if (this.manager && this.manager.isRendered() && this.location) {
 			this.manager.clear();
-			this.display(this.location.start.cfi);
+			this.display(this.location.start.cfi).catch(ignoreDisplayError);
 		}
 	}
 
@@ -778,7 +785,7 @@ class Rendition {
 
 		if (this.manager && this.manager.isRendered() && this.location) {
 			this.manager.clear();
-			this.display(this.location.start.cfi);
+			this.display(this.location.start.cfi).catch(ignoreDisplayError);
 		}
 	}
 
@@ -1110,7 +1117,7 @@ class Rendition {
 		if (contents) {
 			contents.on(EVENTS.CONTENTS.LINK_CLICKED, (href: string) => {
 				let relative = this.book.path.relative(href);
-				this.display(relative);
+				this.display(relative).catch(ignoreDisplayError);
 			});
 		}
 	}
