@@ -360,7 +360,7 @@ class DefaultViewManager {
 				distY = this.container.scrollHeight - this.layout.height;
 			}
 		}
-		if(this.settings.direction === 'rtl'){
+		if(this.settings.direction === 'rtl' && this.settings.rtlScrollType !== "default"){
 			/***
 				the `floor` function above (L343) is on positive values, so we should add one `layout.delta`
 				to distX or use `Math.ceil` function, or multiply offset.left by -1
@@ -484,7 +484,8 @@ class DefaultViewManager {
 					next = this.views.last().section.next();
 				}
 			} else {
-				left = this.container.scrollLeft + ( this.layout.delta * -1 );
+				// Compare against the visible width, as the delta is only half of it in pre-paginated spreads
+				left = this.container.scrollLeft - this.container.offsetWidth;
 
 				if (left > this.container.scrollWidth * -1){
 					this.scrollBy(this.layout.delta, 0, true);
