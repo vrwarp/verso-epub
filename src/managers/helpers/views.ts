@@ -1,0 +1,177 @@
+import type Section from "../../section";
+import type { View } from "../types";
+
+class Views {
+	declare container: HTMLElement;
+	declare _views: View[];
+	declare length: number;
+	declare hidden: boolean;
+
+	constructor(container: HTMLElement) {
+		this.container = container;
+		this._views = [];
+		this.length = 0;
+		this.hidden = false;
+	}
+
+	all() {
+		return this._views;
+	}
+
+	first() {
+		return this._views[0];
+	}
+
+	last() {
+		return this._views[this._views.length-1];
+	}
+
+	indexOf(view: View) {
+		return this._views.indexOf(view);
+	}
+
+	slice(start?: number, end?: number): View[];
+	slice() {
+		return this._views.slice.apply(this._views, arguments as unknown as [number?, number?]);
+	}
+
+	get(i: number) {
+		return this._views[i];
+	}
+
+	append(view: View){
+		this._views.push(view);
+		if(this.container){
+			this.container.appendChild(view.element);
+		}
+		this.length++;
+		return view;
+	}
+
+	prepend(view: View){
+		this._views.unshift(view);
+		if(this.container){
+			this.container.insertBefore(view.element, this.container.firstChild);
+		}
+		this.length++;
+		return view;
+	}
+
+	insert(view: View, index: number) {
+		this._views.splice(index, 0, view);
+
+		if(this.container){
+			if(index < this.container.children.length){
+				this.container.insertBefore(view.element, this.container.children[index]);
+			} else {
+				this.container.appendChild(view.element);
+			}
+		}
+
+		this.length++;
+		return view;
+	}
+
+	remove(view: View) {
+		var index = this._views.indexOf(view);
+
+		if(index > -1) {
+			this._views.splice(index, 1);
+		}
+
+
+		this.destroy(view);
+
+		this.length--;
+	}
+
+	destroy(view: View) {
+		if(view.displayed){
+			view.destroy();
+		}
+		
+		if(this.container){
+			 this.container.removeChild(view.element);
+		}
+		view = null!;
+	}
+
+	// Iterators
+
+	forEach(callback: (view: View, index: number, views: View[]) => void, thisArg?: unknown): void;
+	forEach() {
+		return this._views.forEach.apply(this._views, arguments as unknown as [(view: View) => void, unknown?]);
+	}
+
+	clear(){
+		// Remove all views
+		var view: View;
+		var len = this.length;
+
+		if(!this.length) return;
+
+		for (var i = 0; i < len; i++) {
+			view = this._views[i];
+			this.destroy(view);
+		}
+
+		this._views = [];
+		this.length = 0;
+	}
+
+	find(section: Section){
+
+		var view: View;
+		var len = this.length;
+
+		for (var i = 0; i < len; i++) {
+			view = this._views[i];
+			if(view.displayed && view.section.index == section.index) {
+				return view;
+			}
+		}
+
+	}
+
+	displayed(){
+		var displayed: View[] = [];
+		var view: View;
+		var len = this.length;
+
+		for (var i = 0; i < len; i++) {
+			view = this._views[i];
+			if(view.displayed){
+				displayed.push(view);
+			}
+		}
+		return displayed;
+	}
+
+	show(){
+		var view: View;
+		var len = this.length;
+
+		for (var i = 0; i < len; i++) {
+			view = this._views[i];
+			if(view.displayed){
+				view.show();
+			}
+		}
+		this.hidden = false;
+	}
+
+	hide(){
+		var view: View;
+		var len = this.length;
+
+		for (var i = 0; i < len; i++) {
+			view = this._views[i];
+			if(view.displayed){
+				view.hide();
+			}
+		}
+		this.hidden = true;
+	}
+}
+
+export default Views;

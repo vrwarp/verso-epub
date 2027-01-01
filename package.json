@@ -3,7 +3,7 @@
   "version": "0.3.93",
   "description": "Parse and Render Epubs",
   "main": "lib/index.js",
-  "module": "src/index.js",
+  "module": "es/index.js",
   "types": "types/index.d.ts",
   "repository": "https://github.com/futurepress/epub.js",
   "directories": {
@@ -11,18 +11,22 @@
   },
   "scripts": {
     "test": "karma start --single-run --browsers ChromeHeadlessNoSandbox",
-    "docs": "documentation build src/epub.js -f html -o documentation/html/",
-    "docs:html": "documentation build src/epub.js -f html -o documentation/html/",
-    "docs:md": "documentation build src/epub.js -f md -o documentation/md/API.md",
-    "lint": "eslint -c .eslintrc.js src; exit 0",
+    "docs": "npm run compile:es && documentation build es/epub.js -f html -o documentation/html/",
+    "docs:html": "npm run compile:es && documentation build es/epub.js -f html -o documentation/html/",
+    "docs:md": "npm run compile:es && documentation build es/epub.js -f md -o documentation/md/API.md",
+    "lint": "tsc -p tsconfig.json",
     "start": "webpack-dev-server --inline --d",
     "build": "NODE_ENV=production webpack --progress",
     "minify": "NODE_ENV=production MINIMIZE=true webpack --progress",
     "legacy": "NODE_ENV=production LEGACY=true webpack --progress",
     "productionLegacy": "NODE_ENV=production MINIMIZE=true LEGACY=true webpack --progress",
-    "compile": "babel -d lib/ src/",
-    "watch": "babel --watch -d lib/ src/",
-    "prepare": "npm run compile && npm run build && npm run minify && npm run legacy && npm run productionLegacy"
+    "compile": "babel -d lib/ --extensions .ts --ignore \"src/**/*.d.ts\" src/",
+    "watch": "babel --watch -d lib/ --extensions .ts --ignore \"src/**/*.d.ts\" src/",
+    "prepare": "npm run compile && npm run compile:es && npm run compile:types",
+    "typecheck": "tsc -p tsconfig.json",
+    "compile:es": "BABEL_ENV=es babel -d es/ --extensions .ts --ignore \"src/**/*.d.ts\" src/",
+    "compile:types": "tsc -p tsconfig.build.json",
+    "build:all": "npm run build && npm run minify && npm run legacy && npm run productionLegacy"
   },
   "author": "fchasen@gmail.com",
   "license": "BSD-2-Clause",
@@ -32,6 +36,7 @@
     "@babel/plugin-proposal-export-default-from": "^7.14.5",
     "@babel/plugin-proposal-export-namespace-from": "^7.14.5",
     "@babel/preset-env": "^7.15.8",
+    "@babel/preset-typescript": "^7.29.17",
     "@babel/runtime": "^7.15.4",
     "babel-loader": "^8.2.3",
     "documentation": "^13.2.5",
@@ -49,6 +54,7 @@
     "raw-loader": "^4.0.2",
     "terser-webpack-plugin": "^3.0.3",
     "tsd-jsdoc": "^2.5.0",
+    "typescript": "~5.9",
     "webpack": "^4.43.0",
     "webpack-cli": "^3.3.11",
     "webpack-dev-middleware": "^3.7.2",
@@ -64,5 +70,12 @@
     "lodash": "^4.17.21",
     "marks-pane": "^1.0.9",
     "path-webpack": "0.0.3"
+  },
+  "typesVersions": {
+    "*": {
+      "src/*": [
+        "types/*"
+      ]
+    }
   }
 }

@@ -22,7 +22,7 @@ if (MINIMIZE) {
 module.exports = {
 	mode: process.env.NODE_ENV,
 	entry: {
-		"epub": "./src/epub.js",
+		"epub": "./src/epub.ts",
 	},
 	devtool: MINIMIZE ? false : 'source-map',
 	output: {
@@ -43,6 +43,7 @@ module.exports = {
 	},
 	plugins: [],
 	resolve: {
+		extensions: [".ts", ".js"],
 		alias: {
 			path: "path-webpack"
 		}
@@ -60,7 +61,7 @@ module.exports = {
 	module: {
 		rules: [
 			{
-				test: /\.js$/,
+				test: /\.[jt]s$/,
 				exclude: /node_modules/,
 				use: {
 					loader: "babel-loader",
@@ -71,7 +72,7 @@ module.exports = {
 							useBuiltIns: "usage",
 							bugfixes: true,
 							modules: false
-						}]]
+						}], ["@babel/preset-typescript", { onlyRemoveTypeImports: true, allowDeclareFields: true }]]
 					}
 				}
 			}

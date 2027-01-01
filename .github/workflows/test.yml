@@ -20,6 +20,10 @@ jobs:
           cache: npm
       # Skips the "prepare" script, which builds every bundle
       - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      # Also builds the declarations that the type test imports
+      - run: npm run prepare
+      - run: npx tsc -p test/types
       - run: npm test
         env:
           # webpack 4 needs the hash algorithms OpenSSL 3 disables by default
