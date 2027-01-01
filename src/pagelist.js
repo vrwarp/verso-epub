@@ -6,13 +6,16 @@ import {
 	indexOfSorted,
 	locationOf
 } from "./utils/core";
+import {resolveHref} from "./utils/path";
 
 /**
  * Page List Parser
  * @param {document} [xml]
+ * @param {string} [path] path of the page list document, relative to the package
  */
 class PageList {
-	constructor(xml) {
+	constructor(xml, path) {
+		this.path = path;
 		this.pages = [];
 		this.locations = [];
 		this.epubcfi = new EpubCFI();
@@ -105,7 +108,7 @@ class PageList {
 		var pageText = navLabelText.textContent;
 		var content = qs(item, "content");
 
-		var href = content.getAttribute("src");
+		var href = resolveHref(content.getAttribute("src"), this.path);
 		var page = parseInt(pageText, 10);
 
 		return {
@@ -142,7 +145,7 @@ class PageList {
 			};
 		} else {
 			return {
-				"href" : href,
+				"href" : resolveHref(href, this.path),
 				"page" : page
 			};
 		}

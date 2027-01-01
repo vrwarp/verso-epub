@@ -1,11 +1,14 @@
 import {qs, qsa, querySelectorByType, filterChildren, getParentByTagName} from "./utils/core";
+import {resolveHref} from "./utils/path";
 
 /**
  * Navigation Parser
  * @param {document} xml navigation html / xhtml / ncx
+ * @param {string} [path] path of the navigation document, relative to the package
  */
 class Navigation {
-	constructor(xml) {
+	constructor(xml, path) {
+		this.path = path;
 		this.toc = [];
 		this.tocByHref = {};
 		this.tocById = {};
@@ -88,7 +91,8 @@ class Navigation {
 		}
 
 		if(target.indexOf("#") === 0) {
-			index = this.tocById[target.substring(1)];
+			target = target.substring(1);
+			index = this.tocById[target];
 		} else if(target in this.tocByHref){
 			index = this.tocByHref[target];
 		}
@@ -198,7 +202,7 @@ class Navigation {
 			return;
 		}
 
-		let src = content.getAttribute("href") || "";
+		let src = resolveHref(content.getAttribute("href") || "", this.path);
 		
 		if (!id) {
 			id = src;
@@ -261,7 +265,7 @@ class Navigation {
 		}
 
 		let type = content.getAttributeNS("http://www.idpf.org/2007/ops", "type") || undefined;
-		let href = content.getAttribute("href") || "";
+		let href = resolveHref(content.getAttribute("href") || "", this.path);
 		let text = content.textContent || "";
 
 		return {
@@ -310,7 +314,7 @@ class Navigation {
 	ncxItem(item){
 		var id = item.getAttribute("id") || false,
 				content = qs(item, "content"),
-				src = content.getAttribute("src"),
+				src = resolveHref(content.getAttribute("src"), this.path),
 				navLabel = qs(item, "navLabel"),
 				text = navLabel.textContent ? navLabel.textContent : "",
 				subitems = [],

@@ -8,13 +8,13 @@ import EventEmitter from "event-emitter";
  * Find Locations for a Book
  * @param {Spine} spine
  * @param {request} request
- * @param {number} [pause=100]
+ * @param {number} [pause=0]
  */
 class Locations {
 	constructor(spine, request, pause) {
 		this.spine = spine;
 		this.request = request;
-		this.pause = pause || 100;
+		this.pause = pause || 0;
 
 		this.q = new Queue(this);
 		this.epubcfi = new EpubCFI();
@@ -170,6 +170,11 @@ class Locations {
 			let cfi = new EpubCFI(range, cfiBase).toString();
 			locations.push(cfi);
 			counter = 0;
+		}
+
+		// Sections without text, such as full page images, still need a location
+		if (locations.length === 0) {
+			locations.push(new EpubCFI(body, cfiBase).toString());
 		}
 
 		return locations;

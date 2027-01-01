@@ -99,4 +99,28 @@ class Path {
 	}
 }
 
+/**
+ * Resolve an href found in a document to be relative to the package,
+ * given the path of that document relative to the package.
+ * Absolute urls and fragment-only hrefs are returned unchanged.
+ * @param	{string} href
+ * @param	{string} [documentPath]
+ * @returns {string} href
+ */
+export function resolveHref(href, documentPath) {
+	var directory = documentPath ? documentPath.slice(0, documentPath.lastIndexOf("/") + 1) : "";
+
+	if (!directory || !href || /^([a-z][a-z\d+.-]*:|\/|#|\?)/i.test(href)) {
+		return href;
+	}
+
+	// Only the path should be normalized, not a query or fragment
+	let end = href.search(/[?#]/);
+	if (end === -1) {
+		end = href.length;
+	}
+
+	return path.join(directory, href.slice(0, end)) + href.slice(end);
+}
+
 export default Path;

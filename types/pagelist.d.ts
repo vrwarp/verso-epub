@@ -6,7 +6,7 @@ export interface PageListItem {
 }
 
 export default class Pagelist {
-  constructor(xml: XMLDocument);
+  constructor(xml: XMLDocument, path?: string);
 
   parse(xml: XMLDocument): Array<PageListItem>;
 

@@ -125,13 +125,29 @@ export function replaceLinks(contents, fn) {
 
 }
 
+function replaceAll(content, url, replacement) {
+	// Account for special characters in the file name.
+	// See https://stackoverflow.com/a/6318729.
+	var escaped = url.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\$&");
+	return content.replace(new RegExp(escaped, "g"), replacement);
+}
+
 export function substitute(content, urls, replacements) {
 	urls.forEach(function(url, i){
 		if (url && replacements[i]) {
-			// Account for special characters in the file name.
-			// See https://stackoverflow.com/a/6318729.
-			url = url.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\$&");
-			content = content.replace(new RegExp(url, "g"), replacements[i]);
+			content = replaceAll(content, url, replacements[i]);
+
+			// The manifest href may be percent-encoded when the content's is not
+			let decoded;
+			try {
+				decoded = decodeURIComponent(url);
+			} catch (e) {
+				// Not a valid encoding, such as a literal "%" in the file name
+				return;
+			}
+			if (decoded !== url) {
+				content = replaceAll(content, decoded, replacements[i]);
+			}
 		}
 	});
 	return content;

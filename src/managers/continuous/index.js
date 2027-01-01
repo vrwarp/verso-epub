@@ -429,7 +429,7 @@ class ContinuousViewManager extends DefaultViewManager {
 				this.scrollTo(0, prevTop - bounds.height, true);
 			} else {
 				if(this.settings.direction === 'rtl') {
-					if (!this.settings.fullsize) {
+					if (!this.settings.fullsize && this.settings.rtlScrollType === "default") {
 						this.scrollTo(prevLeft, 0, true);
 					} else {
 						this.scrollTo(prevLeft + Math.floor(bounds.width), 0, true);
