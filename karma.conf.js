@@ -21,7 +21,7 @@ module.exports = function(config) {
     // list of files / patterns to load in the browser
     files: [
 
-      {pattern: 'src/*.js', watched: true, included: false, served: false},
+      {pattern: 'src/*.ts', watched: true, included: false, served: false},
 
       {pattern: 'test/*.js', watched: false},
 
