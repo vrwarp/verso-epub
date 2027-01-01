@@ -172,6 +172,11 @@ class Locations {
 			counter = 0;
 		}
 
+		// Sections without text, such as full page images, still need a location
+		if (locations.length === 0) {
+			locations.push(new EpubCFI(body, cfiBase).toString());
+		}
+
 		return locations;
 	}
 
