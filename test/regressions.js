@@ -219,6 +219,30 @@ describe('Regressions', function() {
 		});
 	});
 
+	describe('IframeView layout', function() {
+		it('sizes scrolled vertical writing by its height, also after a resize', async function() {
+			const book = ePub("/fixtures/alice/OPS/package.opf");
+			await book.ready;
+			book.spine.hooks.serialize.register((output, section) => {
+				section.output = output.replace("</head>", "<style>html{writing-mode:vertical-rl}</style></head>");
+			});
+			const element = attach(document.createElement("div"));
+			const rendition = book.renderTo(element, { width: 400, height: 400, flow: "scrolled-doc" });
+			await rendition.display(book.spine.get(3).href);
+			const [view] = rendition.views().all();
+			const heights = [];
+			const size = view.contents.size.bind(view.contents);
+			view.contents.size = (width, height) => {
+				heights.push([width, height]);
+				size(width, height);
+			};
+			view.setLayout(view.layout);
+			assert.deepStrictEqual(heights, [[null, view.layout.height]]);
+			assert.ok(view.contents.document.body.offsetWidth > 400);
+			book.destroy();
+		});
+	});
+
 	describe('ContinuousViewManager', function() {
 		const create = (options = {}) => new ContinuousViewManager(Object.assign({ view: function() {}, settings: {} }, options));
 
