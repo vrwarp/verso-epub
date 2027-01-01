@@ -132,6 +132,8 @@ class Rendition {
 	declare starting: Defer<void>;
 	declare started: Promise<void>;
 	declare displaying: Defer<Section> | undefined;
+	/** the last target passed to `display`, reused by a resize before the first location */
+	declare lastTarget?: { target?: string | number };
 	declare _layout: Layout;
 
 	constructor(book: Book, options?: RenditionOptions) {
@@ -420,6 +422,9 @@ class Rendition {
 
 		this.displaying = displaying;
 
+		// Kept so a resize before the first location is reported can display it again
+		this.lastTarget = { target };
+
 		// Check if this is a book percentage
 		if (this.book.locations.length() && isFloat(target)) {
 			target = this.book.locations.cfiFromPercentage(parseFloat(target as string));
@@ -571,6 +576,9 @@ class Rendition {
 
 		if (this.location && this.location.start) {
 			this.display(epubcfi || this.location.start.cfi);
+		} else if (this.lastTarget) {
+			// The resize cleared the views before anything was located
+			this.display(epubcfi || this.lastTarget.target);
 		}
 
 	}

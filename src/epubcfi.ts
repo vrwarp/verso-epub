@@ -189,8 +189,8 @@ class EpubCFI {
 				assertion: null
 			}
 		};
-		var parts = componentStr.split(":");
-		var steps = parts[0].split("/");
+		var parts = this.splitOutsideBrackets(componentStr, ":");
+		var steps = this.splitOutsideBrackets(parts[0], "/");
 		var terminal: string;
 
 		if(parts.length > 1) {
@@ -261,19 +261,48 @@ class EpubCFI {
 
 	}
 
+	/**
+	 * Split a CFI string on a separator, ignoring any separators that are part
+	 * of an assertion in brackets, like the id in "/4[fig:1]/2"
+	 * @private
+	 * @param {string} str
+	 * @param {string} separator single character to split on
+	 * @returns {string[]} parts
+	 */
+	splitOutsideBrackets(str: string, separator: string): string[] {
+		var parts: string[] = [];
+		var inBrackets = false;
+		var start = 0;
+
+		for (var i = 0; i < str.length; i++) {
+			if (str[i] === "[") {
+				inBrackets = true;
+			} else if (str[i] === "]") {
+				inBrackets = false;
+			} else if (str[i] === separator && !inBrackets) {
+				parts.push(str.slice(start, i));
+				start = i + 1;
+			}
+		}
+
+		parts.push(str.slice(start));
+
+		return parts;
+	}
+
 	getChapterComponent(cfiStr: string): string {
 
-		var indirection = cfiStr.split("!");
+		var indirection = this.splitOutsideBrackets(cfiStr, "!");
 
 		return indirection[0];
 	}
 
 	getPathComponent(cfiStr: string): string | undefined {
 
-		var indirection = cfiStr.split("!");
+		var indirection = this.splitOutsideBrackets(cfiStr, "!");
 
 		if(indirection[1]) {
-			let ranges = indirection[1].split(",");
+			let ranges = this.splitOutsideBrackets(indirection[1], ",");
 			return ranges[0];
 		}
 
@@ -281,7 +310,7 @@ class EpubCFI {
 
 	getRange(cfiStr: string): string[] | false {
 
-		var ranges = cfiStr.split(",");
+		var ranges = this.splitOutsideBrackets(cfiStr, ",");
 
 		if(ranges.length === 3){
 			return [

@@ -53,10 +53,8 @@ class Store {
 	 */
 	checkRequirements(): void {
 		try {
-			// TODO(types): inverted check; `store` stays undefined when localforage is loaded,
-			// so createInstance throws and the constructor always fails.
 			let store: typeof localforage | undefined;
-			if (typeof localforage === "undefined") {
+			if (typeof store === "undefined") {
 				store = localforage;
 			}
 			this.storage = store!.createInstance({

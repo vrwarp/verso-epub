@@ -1,0 +1,30 @@
+name: Test
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      # Skips the "prepare" script, which builds every bundle
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      # Also builds the declarations that the type test imports
+      - run: npm run prepare
+      - run: npx tsc -p test/types
+      - run: npm test
+        env:
+          # webpack 4 needs the hash algorithms OpenSSL 3 disables by default
+          NODE_OPTIONS: --openssl-legacy-provider

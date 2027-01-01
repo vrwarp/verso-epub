@@ -217,7 +217,13 @@ class Contents {
 
 		// get the width of the text content
 		rect = range.getBoundingClientRect();
-		width = rect.width;
+
+		// Like textHeight, measure from the page origin so that content with a
+		// negative left offset doesn't add blank pages. Right to left and vertical
+		// text overflow to the left, where only the full width is meaningful.
+		let { direction } = this.window.getComputedStyle(content);
+		let vertical = this.writingMode().indexOf("vertical") === 0;
+		width = (direction === "rtl" || vertical) ? rect.width : rect.right;
 
 		if (border && border.width) {
 			width += border.width;

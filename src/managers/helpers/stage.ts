@@ -71,6 +71,8 @@ class Stage {
 		container.style.lineHeight = "0";
 		container.style.verticalAlign = "top";
 		container.style.position = "relative";
+		// Managers adjust the scroll position themselves when views are added or resized
+		container.style.overflowAnchor = "none";
 
 		if(axis === "horizontal") {
 			// container.style.whiteSpace = "nowrap";

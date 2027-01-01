@@ -17,6 +17,16 @@ module.exports = function(config) {
     // available frameworks: https://npmjs.org/browse/keyword/karma-adapter
     frameworks: ['mocha'],
 
+    // listed so that karma doesn't load every installed plugin: the PhantomJS
+    // launcher is unused and fails to load without its downloaded binary
+    plugins: [
+      'karma-mocha',
+      'karma-mocha-reporter',
+      'karma-chrome-launcher',
+      'karma-sourcemap-loader',
+      'karma-webpack'
+    ],
+
 
     // list of files / patterns to load in the browser
     files: [
