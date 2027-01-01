@@ -13,7 +13,7 @@ export interface LandmarkItem {
 }
 
 export default class Navigation {
-  constructor(xml: XMLDocument);
+  constructor(xml: XMLDocument, path?: string);
 
   toc: Array<NavItem>;
   landmarks: Array<LandmarkItem>;

@@ -547,8 +547,8 @@ class Book {
 
 		return this.load(navPath, "xml")
 			.then((xml) => {
-				this.navigation = new Navigation(xml);
-				this.pageList = new PageList(xml);
+				this.navigation = new Navigation(xml, navPath);
+				this.pageList = new PageList(xml, navPath);
 				return this.navigation;
 			});
 	}
