@@ -218,12 +218,17 @@ class Contents {
 		// get the width of the text content
 		rect = range.getBoundingClientRect();
 
-		// Like textHeight, measure from the page origin so that content with a
-		// negative left offset doesn't add blank pages. Right to left and vertical
-		// text overflow to the left, where only the full width is meaningful.
-		let { direction } = this.window.getComputedStyle(content);
+		// Content with a negative left offset hangs out in front of the first page
+		// and must not add blank pages: measure from where the content box starts.
+		// Right to left and vertical text overflow to the left, where only the
+		// full width is meaningful.
+		let { direction, paddingLeft, borderLeftWidth } = this.window.getComputedStyle(content);
 		let vertical = this.writingMode().indexOf("vertical") === 0;
-		width = (direction === "rtl" || vertical) ? rect.width : rect.right;
+		width = rect.width;
+		if (direction !== "rtl" && !vertical) {
+			let start = content.getBoundingClientRect().left + (parseFloat(borderLeftWidth) || 0) + (parseFloat(paddingLeft) || 0);
+			width = rect.right - Math.max(rect.left, start);
+		}
 
 		if (border && border.width) {
 			width += border.width;
