@@ -219,6 +219,37 @@ describe('Regressions', function() {
 		});
 	});
 
+	describe('Paginated width', function() {
+		const pageWidth = 400;
+		const open = async (css) => {
+			const book = ePub("/fixtures/alice/OPS/package.opf");
+			await book.ready;
+			book.spine.hooks.serialize.register((output, section) => {
+				section.output = section.output.replace("</head>", `<style>${css}</style></head>`);
+			});
+			const element = attach(document.createElement("div"));
+			const rendition = book.renderTo(element, { width: pageWidth, height: 400, flow: "paginated", spread: "none" });
+			await rendition.display(book.spine.get(3).href);
+			const [view] = rendition.views().all();
+			const range = view.contents.document.createRange();
+			range.selectNodeContents(view.contents.document.body);
+			return { book, pages: view.width() / pageWidth, pagesWithText: Math.ceil(range.getBoundingClientRect().right / pageWidth) };
+		};
+
+		[
+			["ordinary text", ""],
+			["text with margins and padding", "body{margin:0 5%;padding:0 2em}"],
+			["text that hangs out to the left", "body>*{margin-left:-80px!important;position:relative}"]
+		].forEach(([name, css]) => {
+			it(`adds no blank page after ${name}`, async function() {
+				const { book, pages, pagesWithText } = await open(css);
+				assert.ok(pagesWithText > 1);
+				assert.strictEqual(pages, pagesWithText);
+				book.destroy();
+			});
+		});
+	});
+
 	describe('IframeView layout', function() {
 		it('sizes scrolled vertical writing by its height, also after a resize', async function() {
 			const book = ePub("/fixtures/alice/OPS/package.opf");
